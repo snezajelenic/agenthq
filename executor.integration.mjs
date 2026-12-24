@@ -10,8 +10,8 @@ const fixture=`#!/bin/sh
 set -eu
 test "$(id -u)" = 10001
 test ! -e /var/run/docker.sock
-test -z "$HQ_TEST_SENTINEL"
-test -z "$GITHUB_TOKEN"
+if printenv HQ_TEST_SENTINEL >/dev/null; then exit 1; fi
+if printenv GITHUB_TOKEN >/dev/null; then exit 1; fi
 test -f server.mjs
 cat > /tmp/same.txt
 while [ ! -f /tmp/continue ]; do sleep 0.1; done
