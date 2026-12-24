@@ -60,15 +60,16 @@ function tick(){if(s)$('timer').textContent=s.status+'  ·  '+new Date(s.start?(
 setInterval(tick,1000)
 function render(){
  const running=s.status==='Running',paused=s.status==='Paused'
- $('mode').textContent=s.mode;$('project').textContent=s.repo||(s.mode==='Local team'?'AgentHQ / '+(s.room||'Meetings'):'PulseOps sample');tick()
+ $('mode').textContent=s.mode;$('project').textContent=s.repo||(['Delivery','Local team'].includes(s.mode)?'AgentHQ / '+(s.room||'Meetings'):'PulseOps sample');tick()
  $('stop').hidden=!running&&!paused;$('run').textContent=running?'Ⅱ Pause':paused?'▶ Resume':'▶ Start'
  $('flow').setAttribute('class',running?'flow':'')
  $('count').textContent=s.log.length+' updates • '+s.status
  $('topic').textContent=focusAgent<0?'Team chat':names[focusAgent]+' · Messages'
- const counts=summary(s.log);document.querySelectorAll('.seat').forEach((b,i)=>{b.title=counts[i]+' messages';b.querySelector('small').textContent=roles[i]+' · '+counts[i];b.classList.toggle('active',running&&(s.mode==='Local team'?s.seats[i].includes('working'):s.log.at(-1)?.i===i));b.classList.toggle('selected',focusAgent===i);b.lastChild.innerHTML='<i class=dot></i>'+esc(s.seats[i])})
- $('progress').textContent=s.jobs.length+' tickets'
- $('jobs').innerHTML=[0,1,2].map(k=>{const j=s.jobs[k];return '<div class=job><div class=row><b style="color:'+colors[k+2]+'">'+names[k+2]+' → '+names[k+5]+'</b><small>'+(j?.state||'Waiting')+'</small></div><p>'+esc(j?.title||roles[k+2]+' lane')+'</p>'+['issue','pr'].map(key=>/^https:\/\/github\.com\/[\w./-]+$/.test(j?.[key])?'<a href="'+j[key]+'" target=_blank>'+key.toUpperCase()+' ↗ </a>':'').join('')+'</div>'}).join('')
- $('rooms').hidden=s.mode!=='Local team'
+ const counts=summary(s.log);document.querySelectorAll('.seat').forEach((b,i)=>{b.title=counts[i]+' messages';b.querySelector('small').textContent=roles[i]+' · '+counts[i];b.classList.toggle('active',running&&(['Delivery','Local team'].includes(s.mode)?s.seats[i].includes('working'):s.log.at(-1)?.i===i));b.classList.toggle('selected',focusAgent===i);b.lastChild.innerHTML='<i class=dot></i>'+esc(s.seats[i])})
+ $('progress').innerHTML=s.board?'<a target="_blank" href="https://github.com/users/snezajelenic/projects/2/views/2">GitHub · Delivery ↗</a>':s.jobs.length+' tickets'
+ $('run').hidden=s.mode==='Delivery'&&!running&&!paused
+ $('jobs').innerHTML=[0,1,2].map(k=>{const j=s.jobs[k];return '<div class=job><div class=row><b style="color:'+colors[k+2]+'">'+names[k+2]+' → '+names[k+5]+'</b><small>'+esc(j?.state||'Waiting')+'</small></div><p>'+esc(j?.title||roles[k+2]+' lane')+'</p>'+['issue','pr'].map(key=>/^https:\/\/github\.com\/[\w./-]+$/.test(j?.[key])?'<a href="'+j[key]+'" target=_blank>'+key.toUpperCase()+' ↗ </a>':'').join('')+'</div>'}).join('')
+ $('rooms').hidden=!['Delivery','Local team'].includes(s.mode)
  const options=['','Daily','Planning','Refinement','Development','QA','Review']
  $('rooms').innerHTML=options.map(r=>'<button class="'+(room===r?'chosen':'')+'" data-room="'+r+'">'+(r||'All rooms')+' · '+s.log.filter(m=>!r||m.room===r).length+'</button>').join('')+'<button class=right id=download>↓ Minutes</button>'
  $('rooms').querySelectorAll('[data-room]').forEach(b=>b.onclick=()=>{room=b.dataset.room;focusAgent=-1;$('search').value='';if(tab===1)show(0);render();$('feed').scrollTop=0})

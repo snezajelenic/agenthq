@@ -1,3 +1,4 @@
+import {delivery,target} from './delivery.mjs'
 import {meetings} from './meetings.mjs'
 import http from 'node:http'
 import fs from 'node:fs'
@@ -5,7 +6,7 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {fileURLToPath} from 'node:url'
 process.chdir(fileURLToPath(new URL('.',import.meta.url)))
-const port=Number(process.env.PORT||4388),host='127.0.0.1:'+port, repo=process.env.HQ_REPO, publish=!!repo&&process.env.HQ_PUBLISH==='yes', mode=process.env.HQ_TEAM==='yes'&&!repo?'Local team':repo?(publish?'GitHub':'Codex'):'Rehearsal'
+const port=Number(process.env.PORT||4388),host='127.0.0.1:'+port, repo=process.env.HQ_DELIVERY?target:process.env.HQ_REPO, publish=!!repo&&process.env.HQ_PUBLISH==='yes', mode=process.env.HQ_DELIVERY?"Delivery":process.env.HQ_TEAM==='yes'&&!repo?'Local team':repo?(publish?'GitHub':'Codex'):'Rehearsal'
 fs.mkdirSync('.runs',{recursive:true})
 const file='.runs/'+mode+'.json',clients=new Set()
 let s=fs.existsSync(file)?JSON.parse(fs.readFileSync(file)):{status:'Ready',log:[],jobs:[],seats:Array(8).fill('Standby')}
@@ -105,10 +106,11 @@ async function real(){
 function start(brief){
  busy=true;control=new AbortController()
  s={start:Date.now(),repo,brief,status:'Running',log:[],jobs:[],seats:Array(8).fill('Queued')};emit()
- ;(mode==='Local team'?meetings(s,control.signal,gate,emit):repo?real():demo()).then(gate).then(()=>{s.status=s.jobs.some(j=>j.state==='Blocked')?'Blocked':'Complete'}).catch(e=>{
- if(!control.signal.aborted){s.status='Blocked';say(0,'Run failed at '+(e.path||'workflow')+'. Check credentials, repository and worker output.','Blocked')}
+ ;(mode==='Delivery'?delivery(s,control.signal,gate,emit,cmd):mode==='Local team'?meetings(s,control.signal,gate,emit):repo?real():demo()).then(gate).then(()=>{s.status=s.jobs.some(j=>j.state==='Blocked')?'Blocked':'Complete'}).catch(e=>{
+ if(!control.signal.aborted){console.error(e.path||e.message.slice(0,80));s.status='Blocked';say(0,'Run failed at '+(e.path||'workflow')+'. Check credentials, repository and worker output.','Blocked')}
  }).finally(()=>{busy=false;s.end=Date.now();emit()})
 }
+if(mode==='Delivery'&&!s.start)start('Issues 1–3')
 if(mode==='Local team'&&process.env.HQ_KICKOFF==='yes'&&(!s.start||s.status==='Stopped'))start('Meeting tools')
 http.createServer(async(req,res)=>{
  if(req.headers.host!==host){res.writeHead(403);return res.end()}
@@ -118,7 +120,7 @@ http.createServer(async(req,res)=>{
  }
  if(req.method==='POST'&&req.headers.origin==='http://'+host){
  let body='';for await(const part of req){body+=part;if(body.length>16000){res.writeHead(413);return res.end()}}
- if(req.url==='/start'&&!busy&&(!repo||body.trim()))start(body)
+ if(req.url==='/start'&&mode!=='Delivery'&&!busy&&(!repo||body.trim()))start(body)
  else if(req.url==='/pause'&&s.status==='Running')s.status='Paused'
  else if(req.url==='/resume'&&s.status==='Paused')s.status='Running'
  else if(req.url==='/stop'&&busy){s.status='Stopped';control.abort()}
