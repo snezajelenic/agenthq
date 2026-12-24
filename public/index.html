@@ -1,0 +1,85 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>AgentHQ • Mission control</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#090c12;color:#f1f4fc;font:14px -apple-system,BlinkMacSystemFont,Arial,sans-serif}header,nav,.row,.brand,.actions,.tag,.who{display:flex;align-items:center;gap:12px}header{padding:0 3%;height:72px;border-bottom:1px solid #242936;gap:5vw;background:#0e1119}.brand{font-weight:750;font-size:21px;letter-spacing:-1px;gap:9px}.brand b{color:#ad99ff}button,input,textarea{font:inherit;color:inherit;border:1px solid #303746;border-radius:9px;background:#171c27;padding:10px 14px}button{cursor:pointer;font-weight:550}button:hover,button:focus-visible{border-color:#b5a2ff;background:#27273c}nav button{background:none;border:0;color:#98a2b6;font-size:14px;height:72px;border-radius:0}nav .on{color:#d3c6ff;box-shadow:inset 0 -2px #a58aff}.right{margin-left:auto}.tag,small,time,.muted{color:#929db2;font-size:12px}.tag{gap:7px}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#55dfb1;box-shadow:0 0 10px #55dfb166}.offline{background:orange}main{max-width:1720px;padding:30px 3%;margin:auto}.row{justify-content:space-between;flex-wrap:wrap}h1{font-size:29px;letter-spacing:-1px;margin:0 0 7px}h2{font-size:16px;margin:0;letter-spacing:-.3px}.primary{background:#9875ff;color:white;border-color:#ad92ff;padding:12px 23px;box-shadow:0 3px 18px #7953ff29}.primary:hover{background:#825cf0}.badge{border-radius:6px;padding:5px 8px;background:#27223e;color:#c3afff;font:12px monospace}.grid{display:grid;grid-template-columns:minmax(0,1.95fr) minmax(330px,1fr);gap:20px;margin:24px 0 20px}.panel{border:1px solid #272d39;background:#10141e;border-radius:16px;overflow:hidden}.head{height:58px;padding:0 20px;border-bottom:1px solid #272d39}.map{height:clamp(506px,59vh,760px);position:relative;background:radial-gradient(ellipse,#53438c24,transparent 70%),radial-gradient(#252b39 .9px,transparent 1px) 0 0/17px 17px,#0c1019}.wires{position:absolute;width:100%;height:100%;fill:none;stroke:#484262;stroke-width:1.5}.flow{stroke:#b59aff;stroke-dasharray:6 34;animation:move 2s linear infinite}@keyframes move{to{stroke-dashoffset:-80}}.seat{position:absolute;transform:translate(-50%,-50%);width:27%;max-width:222px;padding:13px;background:linear-gradient(130deg,color-mix(in srgb,var(--c) 8%,#161b28),#141925);box-shadow:0 8px 15px #0003;border-radius:13px;text-align:left;border-color:#32394a}.seat.active,.seat:hover,.seat.selected{border-color:var(--c);box-shadow:0 0 22px color-mix(in srgb,var(--c) 15%,transparent)}.who{gap:10px}.avatar{width:40px;height:40px;flex:none;border-radius:11px;background:color-mix(in srgb,var(--c) 19%,#10131c);padding:4px}.seat small{display:block;margin-top:4px;font-size:11px;color:var(--c);font-weight:500}.task{margin-top:12px;border-top:1px solid #ffffff10;padding-top:10px;font-size:12px;color:#b8c1d3;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.task i{margin-right:7px;background:#647088;box-shadow:none}.active i{background:#55dfb1}.chat{display:flex;flex-direction:column;height:calc(clamp(506px,59vh,760px) + 60px)}#feed{flex:1;overflow:auto;padding:0 20px;scrollbar-width:thin}.message{display:flex;gap:11px;margin:21px 0;line-height:1.55;color:#c6cede;font-size:13px;overflow-wrap:anywhere}.message .avatar{width:34px;height:34px}.message b{color:var(--c);margin-right:8px}.message p{margin:4px 0;white-space:pre-wrap}time{font:11px monospace}.search{margin:12px;width:calc(100% - 24px);background:#0c1019}.empty{padding:36px 14px;text-align:center;color:#96a1b8;line-height:1.7}.empty strong{display:block;color:#eef1f8;font-size:16px;margin:16px 0 5px}.stack .avatar{margin-left:-5px;border:2px solid #10141e;border-radius:50%}.jobs{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding:18px}.job{padding:15px;background:#161b27;border:1px solid #2b3241;border-radius:10px;line-height:1.6;overflow-wrap:anywhere}.job p{margin:8px 0 0}a{color:#c0aeff}dialog{background:#161b27;color:white;border:1px solid #404760;border-radius:16px;width:min(530px,95vw);padding:24px}dialog::backdrop{background:#0009}textarea{width:100%;height:180px;margin:16px 0}.tiny{padding:6px 9px;font-size:12px}[hidden]{display:none!important}
+@media(min-width:780px) and (max-width:1100px){.grid{grid-template-columns:minmax(0,1fr) 32%;gap:12px}.seat{width:31%;padding:9px;text-align:center}.who{flex-direction:column;gap:4px}.task{font-size:11px;margin-top:7px;padding-top:6px}.map{height:540px}.chat{height:600px}.head,#feed{padding:0 12px}.message{gap:7px}.message .avatar{width:29px;height:29px}.head h2{font-size:14px}main{padding:20px 2%}}@media(max-width:779px){.grid{grid-template-columns:1fr}.chat{height:490px}}@media(max-width:670px){header{height:auto;flex-wrap:wrap;padding-top:15px;gap:8px}nav{order:3;width:100%}nav button{height:44px;padding:6px}.seat{width:31%;padding:8px;text-align:center}.who{flex-direction:column;gap:5px}.task{font-size:10px;margin-top:6px;padding-top:6px}.seat small{font-size:10px}.jobs{grid-template-columns:1fr}.map{height:540px}.head{padding:0 10px}.actions{gap:6px}.tag{font-size:11px}}@media(prefers-reduced-motion:reduce){.flow{animation:none}}
+#rooms{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:20px}#rooms button{font-size:12px;padding:8px 11px}#rooms .chosen{color:#decfff;background:#352956;border-color:#9171f1}.room{font-size:11px;color:#b598ff;display:block;margin-bottom:3px}.seat.active{border-color:color-mix(in srgb,var(--c) 60%,transparent)}
+</style>
+<header><div class=brand><svg width=34 height=34 viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#926bff"/><path d="M7 25L17 8H20L30 25H24L18.5 15L13 25Z" fill="white"/><circle cx="18.5" cy="24" r="2.6" fill="white"/></svg><span>Agent<b>HQ</b></span></div><nav><button class=on>Mission control</button><button>Board</button><button>Timeline</button></nav><div class="right tag"><i id=light class=dot></i><span id=connection>Connecting</span></div></header>
+<main><div class=row><div><h1 id=title>Mission control</h1><div class=tag><span id=project>AgentHQ</span> / <span id=mode class=badge></span></div></div><div class=actions><span class=tag id=timer></span><button id=stop hidden>■ Stop</button><button class=primary id=run disabled>▶ Start</button></div></div>
+<div id=rooms hidden></div><section class=grid id=team><div class=panel><div class="head row"><h2>Team network <span class=badge>8</span></h2><span class=tag id=count></span></div><div class=map id=map></div></div>
+<div class="panel chat"><div class="head row"><h2 id=topic>Team chat</h2><button class=tiny id=all>All agents</button></div><div id=feed role=log></div><input class=search id=search placeholder="Search messages…" aria-label="Search messages"></div></section>
+<br id=gap hidden><section class=panel id=board><div class="head row"><h2>Delivery board</h2><small id=progress></small></div><div class=jobs id=jobs></div></section>
+<section id=history hidden class=panel style="margin-top:20px;padding:0 22px"></section></main>
+<dialog id=setup><h2>Start a delivery run</h2><p id=notice></p><textarea id=brief placeholder="Describe three independent changes and expected behavior"></textarea><div class=row><button onclick="setup.close()">Cancel</button><button class=primary id=confirmRun>Start run</button></div></dialog>
+<script>
+/* modules */
+function summary(log) {
+  const counts = Array(8).fill(0);
+  for (const { i } of log) counts[i]++;
+  return counts;
+}
+
+function filter(log, query = "") {
+  if (!query.trim()) return log.slice();
+
+  const needle = query.toLowerCase();
+  return log.filter(entry => entry.msg.toLowerCase().includes(needle));
+}
+
+const speakers = ['Sophia', 'Atlas', 'Alex', 'James', 'Leo', 'Emma', 'Oliver', 'Mia'];
+
+function transcript(log) {
+  return log.map(({ i, room, msg }) => {
+    const message = msg.replace(/\r\n|[\r\n\u2028\u2029]/g, ' ');
+    return `${speakers[i]} [${room}]: ${message}`;
+  }).join('\n');
+}
+/* end modules */
+const $=id=>document.getElementById(id), names=['Sophia','Atlas','Alex','James','Leo','Emma','Oliver','Mia'],roles=['Product owner','Architect','Frontend','Backend','Full stack','Functional QA','API QA','E2E QA'],colors=['#bd98ff','#86adff','#52c8ff','#67e2bf','#ffc177','#ff92bd','#96aaff','#e99aff'],esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+function avatar(i){
+const hair=['#532d47','#c6c9de','#4c3040','#231f31','#b96233','#793b30','#45374e','#25223a'][i],skin=['#ffbc98','#d99571','#ffce9b','#ad694f','#ffbe8e','#f4b28e','#d68b60','#ffcfb0'][i]
+return '<svg class=avatar style="--c:'+colors[i]+'" viewBox="0 0 32 32"><path fill="'+hair+'" d="M4 25V13Q4 3 16 3T28 13V25Z"/><path fill="'+colors[i]+'" d="M3 32Q5 24 16 24T29 32"/><rect x="7" y="7" width="18" height="19" rx="8" fill="'+skin+'"/><path fill="'+hair+'" d="'+(i%2?'M5 12Q5 1 17 3L27 6V14L21 9Q14 13 5 12':'M5 16Q3 1 18 3Q29 3 26 15L17 8Q14 13 5 16')+'"/><path stroke="#241d31" stroke-width="2" stroke-linecap="round" d="M12 16v1m8-1v1"/><path stroke="#733a39" fill="none" d="M14 21q2 2 4 0"/>'+([1,5,6].includes(i)?'<path fill="none" stroke="#272439" d="M8 14h7v5H8zM17 14h7v5h-7zM15 16h2"/>':'')+'</svg>'}
+let room="",s,focusAgent=-1,tab=0
+const pos=[[33,17],[67,17],[17,50],[50,50],[83,50],[17,83],[50,83],[83,83]]
+const paths='M330 170H670V335H170V500 M500 335V500 M670 335H830V500 M170 500V830 M500 500V830 M830 500V830'
+$('map').innerHTML='<svg class=wires viewBox="0 0 1000 1000" preserveAspectRatio="none"><path d="'+paths+'"/><path id=flow d="'+paths+'"/></svg>'+names.map((n,i)=>'<button class=seat style="--c:'+colors[i]+';left:'+pos[i][0]+'%;top:'+pos[i][1]+'%" onclick="selectAgent('+i+')"><div class=who>'+avatar(i)+'<div>'+n+'<small>'+roles[i]+'</small></div></div><div class=task></div></button>').join('')
+function selectAgent(i){focusAgent=i;show(0);render()}
+$('all').onclick=()=>selectAgent(-1)
+function show(i){tab=i;document.querySelectorAll('nav button').forEach((b,j)=>b.classList.toggle('on',i===j));$('team').hidden=i!==0;$('history').hidden=i!==2;$('board').hidden=i===2;$('gap').hidden=i!==1;$('title').textContent=['Mission control','Delivery board','Run timeline'][i]}
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>show(i))
+function messages(){
+ const feed=$('feed'),bottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<60
+ const matching=new Set(filter(s.log,$('search').value))
+ const entries=s.log.map(({i,t,msg,room})=>'<div class=message style="--c:'+colors[i]+'">'+avatar(i)+'<div><b>'+names[i]+'</b><time>'+new Date(t).toLocaleTimeString()+'</time>'+(room?'<span class=room>'+esc(room)+'</span>':'')+'<p>'+esc(msg)+'</p></div></div>')
+ $('history').innerHTML=entries.filter((_,j)=>!room||s.log[j].room===room).join('')||'<p>No messages yet.</p>'
+ feed.innerHTML=entries.filter((_,j)=>(!room||s.log[j].room===room)&&(focusAgent<0||s.log[j].i===focusAgent)&&matching.has(s.log[j])).join('')||'<div class=empty><div class=stack>'+names.map((_,i)=>avatar(i)).join('')+'</div><strong>'+(s.log.length?'No matching messages':'Your team is ready')+'</strong>'+(s.log.length?'Try another filter.':(s.status==='Running'?'Waiting for first reports.<br>':'Press Start to follow the discussion.<br>')+ (s.mode==='Rehearsal'?'Scripted preview · No GitHub writes':'Live Codex workers'))+'</div>'
+ if(bottom)feed.scrollTop=feed.scrollHeight
+}
+$('search').oninput=messages
+function tick(){if(s)$('timer').textContent=s.status+'  ·  '+new Date(s.start?(s.end||Date.now())-s.start:0).toISOString().slice(11,19)}
+setInterval(tick,1000)
+function render(){
+ const running=s.status==='Running',paused=s.status==='Paused'
+ $('mode').textContent=s.mode;$('project').textContent=s.repo||(s.mode==='Local team'?'AgentHQ / '+(s.room||'Meetings'):'PulseOps sample');tick()
+ $('stop').hidden=!running&&!paused;$('run').textContent=running?'Ⅱ Pause':paused?'▶ Resume':'▶ Start'
+ $('flow').setAttribute('class',running?'flow':'')
+ $('count').textContent=s.log.length+' updates • '+s.status
+ $('topic').textContent=focusAgent<0?'Team chat':names[focusAgent]+' · Messages'
+ const counts=summary(s.log);document.querySelectorAll('.seat').forEach((b,i)=>{b.title=counts[i]+' messages';b.querySelector('small').textContent=roles[i]+' · '+counts[i];b.classList.toggle('active',running&&(s.mode==='Local team'?s.seats[i].includes('working'):s.log.at(-1)?.i===i));b.classList.toggle('selected',focusAgent===i);b.lastChild.innerHTML='<i class=dot></i>'+esc(s.seats[i])})
+ $('progress').textContent=s.jobs.length+' tickets'
+ $('jobs').innerHTML=[0,1,2].map(k=>{const j=s.jobs[k];return '<div class=job><div class=row><b style="color:'+colors[k+2]+'">'+names[k+2]+' → '+names[k+5]+'</b><small>'+(j?.state||'Waiting')+'</small></div><p>'+esc(j?.title||roles[k+2]+' lane')+'</p>'+['issue','pr'].map(key=>/^https:\/\/github\.com\/[\w./-]+$/.test(j?.[key])?'<a href="'+j[key]+'" target=_blank>'+key.toUpperCase()+' ↗ </a>':'').join('')+'</div>'}).join('')
+ $('rooms').hidden=s.mode!=='Local team'
+ const options=['','Daily','Planning','Refinement','Development','QA','Review']
+ $('rooms').innerHTML=options.map(r=>'<button class="'+(room===r?'chosen':'')+'" data-room="'+r+'">'+(r||'All rooms')+' · '+s.log.filter(m=>!r||m.room===r).length+'</button>').join('')+'<button class=right id=download>↓ Minutes</button>'
+ $('rooms').querySelectorAll('[data-room]').forEach(b=>b.onclick=()=>{room=b.dataset.room;focusAgent=-1;$('search').value='';if(tab===1)show(0);render();$('feed').scrollTop=0})
+ $('download').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([transcript(s.log.filter(m=>!room||m.room===room))],{type:'text/plain'}));a.download='AgentHQ-'+(room||'minutes')+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+ messages()
+}
+const stream=new EventSource('/events')
+stream.onmessage=e=>{s=JSON.parse(e.data);$('connection').textContent='Connected';$('light').classList.remove('offline');$('run').disabled=false;render()}
+stream.onerror=()=>{$('connection').textContent='Reconnecting';$('light').classList.add('offline');$('run').disabled=true}
+async function command(action,body=''){const r=await fetch('/'+action,{method:'POST',body});if(!r.ok)alert('Command unavailable. Check run status or brief length.')}
+$('stop').onclick=()=>command('stop')
+$('run').onclick=()=>{if(s.status==='Running')return command('pause');if(s.status==='Paused')return command('resume');if(!s.repo){room='';focusAgent=-1;return command('start')};$('notice').textContent=s.repo+' · Uses Codex quota. '+(s.mode==='GitHub'?'Creates issues, pushes branches and opens draft PRs.':'Local changes only.');$('setup').showModal()}
+$('confirmRun').onclick=()=>{if($('brief').value.trim()){command('start',$('brief').value);$('setup').close()}}
+</script></html>
