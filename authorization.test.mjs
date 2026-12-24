@@ -13,7 +13,7 @@ test('real denies PulseOps before any subprocess or workspace creation',async()=
  const source=readFileSync(new URL('./server.mjs',import.meta.url),'utf8')
  const starts=[],requests=[]
  const start=(...args)=>{starts.push(args);throw Error('unexpected start')}
- const run=vm.runInNewContext(source.slice(source.indexOf('async function remoteGit('),source.indexOf('function start('))+'\nreal',{
+ const run=vm.runInNewContext(source.slice(source.indexOf('async function remoteGit('),source.search(/^(?:async )?function start\(/m))+'\nreal',{
   repo:'team/PulseOps',process:{env:{HQ_REPO_ID:'2',HQ_PROJECT_ID:'P1'}},
   cmd:start,execFile:start,fs:{mkdirSync:start},
   authorize:selection=>authorize(selection,q=>{requests.push(q.repo);return grant},()=>0)
