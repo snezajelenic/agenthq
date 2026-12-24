@@ -20,7 +20,7 @@ For a disposable test repository with Issues enabled and branch push permission,
 
 Use port 4390. Each Start can create three new issues, push branches and open draft PRs. Check existing artifacts before retrying. There is no rollback or duplicate reconciliation. No automatic merge.
 
-## Limits
+## Local and generic pilot limits
 
 Single user, single process, latest run per mode. Keep local and never expose via a tunnel. Checkpoints, prompts and worktrees may contain private material. Keep .runs out of source control. CLI sandboxes and separate clones are not hardened isolation. Use an isolated account without sensitive files or production access. QA uses read-only mode, so tests needing writes may block. Approvals rely on agent reports, not independent CI verification. The dashboard shows published task starts and final reports, not continuous tool output. Roles exchange handoffs via the coordinator. No persistent peer chat, automatic fixes, existing issue ingestion, GitHub Projects sync, budget enforcement or crash resume yet. See SPEC.md and ARCHITECTURE.md for target behavior.
 
@@ -35,22 +35,24 @@ Each role gets its own directory under .runs/<start timestamp>/<speaker index>. 
 The daily runs once per kickoff, not on a calendar. A working indicator means the coordinator dispatched a CLI call. Only completed messages are posted. Pause holds handoffs and delivery of pending responses. Stop does not undo edits or quota usage. Role sessions have no persistent memory across batches.
 Run node modules.test.mjs to verify meeting utilities and node bundle.mjs after editing modules to refresh the inline browser bundle.
 
-## AgentHQ Delivery sprint
+## AgentHQ Delivery and Autopilot
 
-This adapter is scoped to snezajelenic/agenthq, project 2, issues 1–3. It uses a signed-in GitHub CLI with project access, the existing GitHub SSH identity, and local Codex. Start the viewer from the repository root with
+The operator dashboard lives on the agenthq/live-delivery branch. It manages the original 29 issues on snezajelenic/agenthq project 2. It runs separately from code being reviewed. Run a single trusted instance with Node 24, GitHub CLI project and repository access, GitHub SSH and Codex authentication.
 
     HQ_DELIVERY=1 PORT=4393 node server.mjs
 
-The Board tab reads the first 100 project items and shows AgentHQ issues with open prerequisites. Refresh runs every minute with a connected viewer. The team view uses the latest local sprint checkpoint. For a new checkout with no Delivery checkpoint, add HQ_KICKOFF=yes to start the three-ticket batch. This uses Codex quota, changes project status, publishes branches and opens draft PRs. It never merges or marks work Done. Do not delete the checkpoint to retry a partial publication. Inspect remote state first.
+Open http://127.0.0.1:4393 and refresh after an upgrade. The server continues while the browser is closed. Keep the machine awake. Restart the command after shutdown. The checkpoint at .runs/Delivery.json retains the operator switches, queue, current batch and review evidence. Existing enabled settings take effect when the port is bound. No login service is installed. Keep the entire workspace including the private .runs directory when restarting. Do not expose this single-operator loopback service through a proxy.
 
-This bootstrap adapter is separate from the generic GitHub pilot. It requires a trusted checkout and local machine. It does not run the new code from unmerged branches as coordinator code. Roles exchange final reports and public progress updates. QA checks the staged files in read-only mode and may request one revision. GAP allows a draft with missing external verification. FAIL or a blocked architecture review prevents automatic publication. Run node board.test.mjs to check project scope and dependency filtering.
+### Controls
+- Enable scheduling to poll GitHub every 30 seconds when idle. The project reader lists the first 100 cards. The scheduler considers open, unblocked Todo issues among #1–29 with the original priority and story ID title format. It picks up to three by priority and issue number, including a short final batch. It excludes tracked issues. When no eligible work remains it waits for changes.
+- Enable auto-merge separately. Off leaves passing PRs for manual review. Disable scheduling suspends automated queue work, including merging. Hold delivery prevents new scheduler operations. Pause and resume control an active development batch at handoffs. Stop all disables both switches and requests cancellation. A request already sent to GitHub can still complete.
+- Check now requests a cycle after any current work. Release queue & retries shows outstanding PRs, reasons and retry controls. A retry resets the revision counter and retains the checkout. A changed external branch, uncertain publication or missing checkout can need manual reconciliation. Never delete the checkpoint to retry.
+- Send opens a separate read-only role call using recent messages. The latest five operator messages are shared across roles at future handoffs. Sending does not interrupt a tool call. Messages and snapshots are plaintext. Never include credentials.
+- Codex quota and GitHub Actions usage apply. There is no monetary spending cap. Stop all before shutting down if automation should stay off on restart.
 
-After a failed review, stop the viewer, inspect the unpublished lane and check for existing remote changes. A blocked checkpoint can be retried by setting HQ_RETRY to its numeric start timestamp alongside HQ_DELIVERY=1. This consumes quota. Published lanes are skipped. Retry requires matching branch identity, base revision, issue and In Progress board status, and no existing PR for the unpublished branch. It does not recover interrupted commits or pushes.
+### Release policy
+Each automatic batch has a standup, planning and refinement, parallel implementation and QA, then architecture review and draft publication. Unpublished blocked lanes enter the repair queue. After an initial batch, release operations run serially. The coordinator retries up to three revisions per issue before parking it. It can incorporate a newer main, request conflict repair and run a fresh review. Parked issues stay open. Unrelated eligible work can proceed.
 
-## Operator controls on the delivery branch
+Auto-merge is limited to recorded AgentHQ branches owned by the configured account. It checks current branch identity, issue scope, open blockers, base revision, successful GitHub checks including two distinct verify runs, and separate QA, architecture and product acceptance. Stale branches require updating and retesting. The merge command specifies the reviewed head SHA without administrator override. The resulting tree is compared to the approved tree before closing the issue and updating the board. For strict protection from concurrent changes to main, configure GitHub branch protection requiring up-to-date checks. The coordinator cannot atomically reserve main across an external writer and a GitHub API call.
 
-Run HQ_DELIVERY=1 PORT=4393 node server.mjs on the trusted operator Mac. Refresh the tab after upgrading. Direct messages make a separate read-only Codex call under the selected role using current status and the last 16 messages. The last five operator messages are also shared with all roles at the next handoff. They are visible in local history and consume Codex quota. Do not include secrets. Sending a message does not interrupt an active tool or grant publishing authority.
-
-Pause, resume and stop control a running development batch. Hold delivery prevents starting the next batch. It is also checked by the supervised integration release script before remote changes. It cannot undo a request already sent. There is no unrestricted merge or shell endpoint. The monitored release for issues 1–3 was a one-time operation. Further PRs remain drafts for review.
-
-Start next batch requires the previous three issues closed and PRs merged. It refreshes GitHub and picks up to three open Todo issues from the original 29, prioritizing P0 then issue number and excluding open blockers. It archives the prior checkpoint and checks out the fetched main revision separately in each lane. Keep one coordinator running. If a pause, stop or partial publication leaves work in progress, inspect the board and checkpoint before retrying.
+Run node --test *.test.mjs and node test.mjs. The scheduler test uses isolated command fixtures for the approval, merge, closure and next-batch sequence. It does not change GitHub.

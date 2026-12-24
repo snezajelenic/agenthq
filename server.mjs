@@ -1,3 +1,4 @@
+import {autopilot} from './autopilot.mjs'
 import {eligible} from './queue.mjs'
 import {controls} from './control.mjs'
 import {readBoard} from './board.mjs'
@@ -15,7 +16,8 @@ const file='.runs/'+mode+'.json',clients=new Set()
 let s=fs.existsSync(file)?JSON.parse(fs.readFileSync(file)):{status:'Ready',log:[],jobs:[],seats:Array(8).fill('Standby')}
 if(['Running','Paused'].includes(s.status))s.status='Interrupted'
 if(repo&&(!/^[\w.-]+\/[\w.-]+$/.test(repo)||s.repo&&s.repo!==repo))throw Error('Use owner/name and a separate installation per repository')
-let control,busy=false
+let control,busy=false,pilot
+s.direct=[]
 function emit(){
  const data=JSON.stringify({...s,mode,repo})
  fs.writeFileSync(file+'.tmp',data);fs.renameSync(file+'.tmp',file)
@@ -110,18 +112,18 @@ function start(brief,retry=false,selected){
  busy=true;control=new AbortController()
  if(retry){s.status='Running';delete s.end}
  else {
- const saved=selected?{backlog:s.backlog,synced:s.synced,board:s.board,previous:s.jobs,selected}:{}
+ const saved=selected?{auto:s.auto,hold:s.hold,backlog:s.backlog,synced:s.synced,board:s.board,previous:s.jobs,selected}:{}
  if(selected)fs.writeFileSync('.runs/archive-'+s.start+'.json',JSON.stringify(s))
  s={...saved,start:Date.now(),repo,brief,status:'Running',log:selected?s.log:[],jobs:[],seats:Array(8).fill('Queued')}
  }
  emit()
  ;(mode==='Delivery'?delivery(s,control.signal,gate,emit,cmd,retry):mode==='Local team'?meetings(s,control.signal,gate,emit):repo?real():demo()).then(gate).then(()=>{s.status=s.jobs.some(j=>j.state==='Blocked')?'Blocked':'Complete'}).catch(e=>{
  if(!control.signal.aborted){console.error(e.path||e.message.slice(0,80));s.status='Blocked';say(0,'Run failed at '+(e.path||'workflow')+'. Check credentials, repository and worker output.','Blocked')}
- }).finally(()=>{busy=false;s.end=Date.now();emit()})
+ }).finally(()=>{busy=false;s.end=Date.now();emit();pilot?.wake()})
 }
 const askAgent=mode==='Delivery'?controls(()=>s,emit):null
 async function nextBatch(){
- if(s.hold||busy||s.status!=='Complete'||s.direct?.length)return false
+ if(s.auto?.enabled||pilot?.locked()||s.hold||busy||s.status!=='Complete'||s.direct?.length)return false
  const rows=await readBoard()
  if(s.jobs.length!==3||s.jobs.some(j=>!j.pr))return false
  for(const job of s.jobs){
@@ -137,6 +139,7 @@ async function nextBatch(){
  return true
 }
 if(mode==='Delivery'){
+ pilot=autopilot({state:()=>s,emit,busy:()=>busy,launch:selected=>start('Automatic GitHub batch',false,selected)})
  async function refreshBoard(){
   try{s.backlog=await readBoard();s.synced=Date.now();s.stale=false}
   catch{s.stale=true}
@@ -156,8 +159,13 @@ http.createServer(async(req,res)=>{
  }
  if(req.method==='POST'&&req.headers.origin==='http://'+host){
  let body='';for await(const part of req){body+=part;if(body.length>16000){res.writeHead(413);return res.end()}}
+ if(req.url.startsWith('/scheduler/')&&pilot){
+  if(req.url==='/scheduler/halt'&&busy){s.status='Stopped';control.abort()}
+  if(!pilot.command(req.url.slice(11),body))res.writeHead(409)
+  return res.end()
+ }
  if(req.url==='/hold'&&mode==='Delivery'){
-  s.hold=body==='on'
+  s.hold=body==='on';pilot?.wake()
   emit();return res.end()
  }
  if(req.url==='/next'&&mode==='Delivery'){
@@ -168,10 +176,10 @@ http.createServer(async(req,res)=>{
  if(req.url==='/start'&&mode!=='Delivery'&&!busy&&(!repo||body.trim()))start(body)
  else if(req.url==='/pause'&&s.status==='Running')s.status='Paused'
  else if(req.url==='/resume'&&s.status==='Paused')s.status='Running'
- else if(req.url==='/stop'&&busy){s.status='Stopped';control.abort()}
+ else if(req.url==='/stop'&&busy){s.status='Stopped';pilot?.command('halt','');control.abort()}
  else res.writeHead(409)
  emit();return res.end()
  }
  if(req.url==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(fs.readFileSync('public/index.html'))}
  res.writeHead(404);res.end()
-}).listen(port,'127.0.0.1',()=>console.log('http://'+host))
+}).listen(port,'127.0.0.1',()=>{console.log('http://'+host);pilot?.wake()})

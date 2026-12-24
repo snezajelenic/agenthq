@@ -74,6 +74,8 @@ export async function delivery(s,signal,gate,emit,cmd,retry=false){
  j.state=attempt||retry?'Revising':'Development';emit()
  await turn(k+2,'Development','Implement ONLY #'+n+' in this checkout. '+plan+' Include focused tests and usage docs. Run tests. Send a short progress message before editing. '+(attempt||retry?'Address these findings, including regression tests. '+j.qa+' '+(j.review||''):'')+' Keep scope focused. Do not change unrelated files.',k,true)
  await cmd(dir,'git','add','-A')
+ const paths=await cmd(dir,'git','diff','--cached','--name-only')
+ if(paths.split('\n').some(f=>/^\.github\/|(^|\/)\.env|\.pem$/.test(f)))throw Error('Protected file in diff')
  j.diff=await cmd(dir,'git','diff','--cached','--stat')
  if(!j.diff)throw Error('Empty diff')
  j.state='QA';emit()
@@ -90,6 +92,7 @@ export async function delivery(s,signal,gate,emit,cmd,retry=false){
  if(!/^DRAFT\b/.test(review)||! /^(PASS|GAP)\b/.test(j.qa)){j.state='Blocked';emit();continue}
  await cmd(dir,'git','diff','--cached','--check')
  await cmd(dir,'git','commit','-m',j.title)
+ j.sha=await cmd(dir,'git','rev-parse','HEAD');j.base=base;emit()
  await cmd(dir,'git','push','git@github.com:'+target+'.git','HEAD:refs/heads/'+j.branch)
  j.pr=await gh('pr','create','-R',target,'--head',j.branch,'--base','main','--draft','--title',j.title,'--body','Refs #'+(j.n??k+1)+'\n\n## QA\n'+j.qa+'\n\n## Architecture review\n'+review+'\n\n## Changes\n```\n'+j.diff+'\n```')
  j.state='Draft PR';emit()
