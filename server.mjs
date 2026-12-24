@@ -1,3 +1,4 @@
+import {executor} from './modules/executor.mjs'
 import {meetings} from './meetings.mjs'
 import http from 'node:http'
 import fs from 'node:fs'
@@ -57,13 +58,15 @@ async function real(){
  const base=root+'/base'
  await cmd(root,'gh','repo','clone',repo,'base')
  const branch=await cmd(base,'git','branch','--show-current')
+ const sha=await cmd(base,'git','rev-parse','HEAD')
+ const workers=executor({image:process.env.HQ_WORKER_IMAGE,scope:process.cwd()})
+ await workers.recover()
  async function ask(dir,i,task,state,write=false){
  await gate();say(i,state+'…',state)
- const out=root+'/'+i+'-'+Math.random()+'.txt'
- await cmd(dir,'codex','exec','--no-subagents','-s',write?'workspace-write':'read-only','-o',out,
- 'You are '+['Sophia PO','Atlas architect','Alex UI developer','James backend developer','Leo integration developer','Emma functional QA','Oliver API QA','Mia E2E QA'][i]+'. Do not commit, push, publish, access secrets or invoke gh. Reply for the team in under 180 words. '+task)
+ const attempt=workers.start({dir,sha,write,signal:control.signal,prompt:
+ 'You are '+['Sophia PO','Atlas architect','Alex UI developer','James backend developer','Leo integration developer','Emma functional QA','Oliver API QA','Mia E2E QA'][i]+'. Do not commit, push, publish, access secrets or invoke gh. Reply for the team in under 180 words. '+task})
+ const msg=await attempt.done
  await gate()
- const msg=fs.readFileSync(out,'utf8').trim()
  say(i,msg,'Reported');return msg
  }
  const plan=await ask(base,0,'Return ONLY a JSON array of exactly three strings, independent UI, backend and integration tickets in that order. Include acceptance tests in each. Brief: '+s.brief,'Planning')
