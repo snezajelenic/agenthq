@@ -11,14 +11,17 @@ export function history(db, project) {
   subsequent(run) {
    return read('SELECT * FROM outbox WHERE project=$1 AND run_id>$2 ORDER BY run_id,sequence',run)
   },
-  async append(run, state) {
+  async append(run, state, expected) {
+   if(expected!==undefined && (!Number.isSafeInteger(expected)||expected<0))throw Error('Invalid sequence')
+   const condition=expected===undefined?'': ' WHERE runs.sequence='+expected
    const data=JSON.stringify(state)
    const client=await db.connect()
    try {
     await client.query('BEGIN')
     const {rows:[event]}=await client.query(
-     'INSERT INTO runs(project,run_id,sequence,state) VALUES($1,$2,1,$3) ON CONFLICT(project,run_id) DO UPDATE SET sequence=runs.sequence+1,state=excluded.state RETURNING *',
+     'INSERT INTO runs(project,run_id,sequence,state) VALUES($1,$2,1,$3) ON CONFLICT(project,run_id) DO UPDATE SET sequence=runs.sequence+1,state=excluded.state'+condition+' RETURNING *',
      [project,run,data])
+    if(!event || (expected!==undefined && Number(event.sequence)!==expected+1))throw Error('Stale workflow snapshot')
     await client.query('INSERT INTO outbox(project,run_id,sequence,state) VALUES($1,$2,$3,$4)',
      [project,run,event.sequence,data])
     await client.query('COMMIT')

@@ -1,6 +1,8 @@
 import {authorize,Denied} from './modules/authorization.mjs'
 import {executor} from './modules/executor.mjs'
 import {openHistory,feed,recover} from './modules/history.mjs'
+import {dispatcher,queue,launch,fencedStore} from './modules/workflows.mjs'
+import {randomUUID} from 'node:crypto'
 import {meetings} from './meetings.mjs'
 import http from 'node:http'
 import fs from 'node:fs'
@@ -11,11 +13,13 @@ process.chdir(fileURLToPath(new URL('.',import.meta.url)))
 const port=Number(process.env.PORT||4388),host='127.0.0.1:'+port, repo=process.env.HQ_REPO, publish=!!repo&&process.env.HQ_PUBLISH==='yes', mode=process.env.HQ_TEAM==='yes'&&!repo?'Local team':repo?(publish?'GitHub':'Codex'):'Rehearsal'
 fs.mkdirSync('.runs',{recursive:true})
 const store=await openHistory(JSON.stringify([mode,repo]),process.env.HQ_HISTORY==='postgres')
-const previous=await recover(store)
+const latest=await store.latest()
+const resumable=mode!=='Local team'&&latest?.state.steps&&['Running','Paused'].includes(latest.state.status)
+const previous=resumable?latest:await recover(store)
 let s=previous?.state??{status:'Ready',log:[],jobs:[],seats:Array(8).fill('Standby')}
-const events=feed(store,{...s,mode,repo})
+const events=feed(fencedStore(store,previous),{...s,mode,repo})
 if(repo&&(!/^[\w.-]+\/[\w.-]+$/.test(repo)||s.repo&&s.repo!==repo))throw Error('Use owner/name and a separate installation per repository')
-let control,busy=false
+let control,starting,busy=false
 async function emit(){
  try { await events.emit(String(s.start??0),{...s,mode,repo}) }
  catch(error){control?.abort();throw error}
@@ -40,14 +44,18 @@ const lines=[
 [7,'No duplicate probes during the slow response test.','Passed'],
 [1,'Reviewed all three changes. The contracts match. Drafts are ready.','Reviewed']]
 async function demo(){
- s.jobs=['Monitor dashboard','Status endpoint','Probe scheduler'].map(title=>({title,state:'Ready'}))
- for(let n=0;n<lines.length;n++){
+ if(!s.jobs.length)s.jobs=['Monitor dashboard','Status endpoint','Probe scheduler'].map(title=>({title,state:'Ready'}))
+ for(let n=s.cursor??0;n<=lines.length;n++){
+ if(s.wakeAt)await new Promise(r=>setTimeout(r,Math.max(0,s.wakeAt-Date.now())))
+ if(n===lines.length)return
  await gate()
  if(n>=2&&n<=4)s.jobs[n-2].state='Building'
  if(n>=9&&n<=11)s.jobs[n-9].state='QA'
  if(n>=12&&n<=14)s.jobs[n-12].state='Review'
  if(n===15)s.jobs.forEach(j=>j.state='Mock PR')
- await say(...lines[n]);await new Promise(r=>setTimeout(r,Number(process.env.STEP_MS||3200)))
+ s.cursor=n+1
+ s.wakeAt=Date.now()+Number(process.env.STEP_MS||3200)
+ await say(...lines[n])
  }}
 async function cmd(cwd,bin,...args){
  await gate()
@@ -63,68 +71,96 @@ async function remoteGit(cwd){
  }
 }
 async function real(){
- const access=await authorize({repo,id:process.env.HQ_REPO_ID,project:process.env.HQ_PROJECT_ID})
- const root=process.cwd()+'/.runs/'+s.start
- fs.mkdirSync(root)
- const base=root+'/base'
- await access.clone(await remoteGit(root))
- await cmd(base,'git','checkout','--detach',access.sha)
- const sha=access.sha
+ await gate()
+ const dispatch=dispatcher({emit,gate,signal:control.signal})
  const workers=executor({image:process.env.HQ_WORKER_IMAGE,scope:process.cwd()})
  await workers.recover()
- async function ask(dir,i,task,state,write=false){
+ const access=await authorize({repo,id:process.env.HQ_REPO_ID,project:process.env.HQ_PROJECT_ID})
+ const root=process.cwd()+'/.runs/'+s.start
+ fs.mkdirSync(root,{recursive:true})
+ const sha=s.sha??=access.sha
+ const base=await dispatch(s,'checkout',async generation=>{
+  const path=root+'/source-'+generation
+  fs.mkdirSync(path)
+  await access.clone(await remoteGit(path))
+  await cmd(path+'/base','git','checkout','--detach',sha)
+  return path+'/base'
+ })
+ function ask(owner,dir,i,task,state,write=false){
+ return dispatch(owner,state,async generation=>{
+ if(write){
+  dir=root+'/lane'+owner.index+'-'+generation
+  await cmd(root,'git','clone','--no-local',base,dir)
+  await cmd(dir,'git','switch','-c','agenthq/'+s.start+'-'+owner.index)
+  owner.dir=dir
+ }
  await gate();await say(i,state+'…',state)
  const attempt=workers.start({dir,sha,write,signal:control.signal,prompt:
  'You are '+['Sophia PO','Atlas architect','Alex UI developer','James backend developer','Leo integration developer','Emma functional QA','Oliver API QA','Mia E2E QA'][i]+'. Do not commit, push, publish, access secrets or invoke gh. Reply for the team in under 180 words. '+task})
  const msg=await attempt.done
  await gate()
- await say(i,msg,'Reported');return msg
+ return {msg,i}
+ }).then(async result=>{
+  const step=owner.steps[state]
+  if(!step.reported){
+   step.reported=true
+   await say(result.i,result.msg,'Reported')
+  }
+  return result.msg
+ })
  }
- const plan=await ask(base,0,'Return ONLY a JSON array of exactly three strings, independent UI, backend and integration tickets in that order. Include acceptance tests in each. Brief: '+s.brief,'Planning')
+ const plan=await ask(s,base,0,'Return ONLY a JSON array of exactly three strings, independent UI, backend and integration tickets in that order. Include acceptance tests in each. Brief: '+s.brief,'Planning')
  const items=JSON.parse(plan)
  if(!Array.isArray(items)||items.length!==3||items.some(x=>typeof x!=='string'||!x.trim()))throw Error('Invalid plan')
- s.jobs=items.map(title=>({title,state:'Ready'}))
- const design=await ask(base,1,'Define contracts and file ownership for '+plan,'Designing')
- const results=await Promise.allSettled(s.jobs.map(async(j,k)=>{
- const dir=root+'/lane'+k,b='agenthq/'+s.start+'-'+k
+ if(!s.jobs.length)s.jobs=items.map((title,index)=>({title,index,state:'Ready',leaseGeneration:0}))
+ const design=await ask(s,base,1,'Define contracts and file ownership for '+plan,'Designing')
+ const results=await queue(s.jobs,async(j,k,seat)=>{
+ const b='agenthq/'+s.start+'-'+k
  try{
- await cmd(root,'git','clone','--no-local',base,dir)
- await cmd(dir,'git','switch','-c',b)
+ await gate()
  if(publish){
-  await gate()
-  j.issue=await access.issue(j.title.slice(0,90),j.title+'\n'+design)
+  j.issue=await dispatch(j,'issue',()=>access.issue(j.title.slice(0,90),j.title+'\n'+design),{once:true})
  }
- j.state='Building'
- const report=await ask(dir,k+2,'Implement and test only this ticket: '+j.title+'\nContract: '+design,'Implementing',true)
+ if(!j.steps?.Implementing?.result)j.state='Building'
+ const report=await ask(j,null,seat+2,'Implement and test only this ticket: '+j.title+'\nContract: '+design,'Implementing',true)
+ const dir=j.dir
  await cmd(dir,'git','add','-A')
  if(!await cmd(dir,'git','diff','--cached','--stat'))throw Error('Empty diff')
  j.state='QA'
- const qa=await ask(dir,k+5,'Inspect staged diff and run relevant tests. Start with PASS only if verified, otherwise FAIL. Include evidence. '+j.title+'\n'+report,'Verifying')
+ const qa=await ask(j,dir,seat+5,'Inspect staged diff and run relevant tests. Start with PASS only if verified, otherwise FAIL. Include evidence. '+j.title+'\n'+report,'Verifying')
  if(!/^PASS\b/.test(qa))throw Error('QA rejected')
  j.state='Review';await emit()
  return {j,k,b,dir,qa}
- }catch(e){j.state='Blocked';throw e}
- }))
+ }catch(e){if(!control.signal.aborted)j.state='Blocked';throw e}
+ })
  for(const result of results){
  if(result.status==='rejected'){if(!control.signal.aborted)await say(1,'Lane blocked. Check clone, model, diff and QA results.','Blocked');continue}
  const {j,k,b,dir,qa}=result.value
- const review=await ask(dir,1,'Review staged diff. Begin APPROVE only if safe and correct. Ticket: '+j.title+' QA: '+qa,'Reviewing '+(k+1))
+ try{
+ const review=await ask(j,dir,1,'Review staged diff. Begin APPROVE only if safe and correct. Ticket: '+j.title+' QA: '+qa,'Reviewing '+(k+1))
  if(!/^APPROVE\b/.test(review)){j.state='Blocked';continue}
- j.state='Local diff'
  if(publish){
+ j.pr=await dispatch(j,'publish',async()=>{
  await cmd(dir,'git','commit','-m',j.title.slice(0,90))
  const staging=root+'/publish-'+k
  await cmd(root,'git','clone','--bare','--no-local','--single-branch','--branch',b,dir,staging)
  await access.push(await remoteGit(staging),b)
  await gate()
- j.pr=await access.draft(b,j.title.slice(0,90),'Closes '+j.issue+'\n'+qa+'\n'+review)
+ return access.draft(b,j.title.slice(0,90),'Closes '+j.issue+'\n'+qa+'\n'+review)
+ },{once:true})
  j.state='Draft PR'
+ }else j.state='Local diff'
+ }catch(error){
+  if(control.signal.aborted)throw error
+  j.state='Blocked'
  }
  await emit()
  }}
-async function start(brief){
+async function start(brief,run=launch(s,randomUUID(),brief,busy)){
  busy=true;control=new AbortController()
- s={start:Math.max(Date.now(),(s.start??0)+1),repo,brief,status:'Running',log:[],jobs:[],seats:Array(8).fill('Queued')};await emit()
+ if(run)s={...run,repo,brief,status:'Running',log:[],jobs:[],seats:Array(8).fill('Queued')}
+ starting=emit()
+ await starting
  ;(mode==='Local team'?meetings(s,control.signal,gate,emit):repo?real():demo()).then(gate).then(()=>{s.status=s.jobs.some(j=>j.state==='Blocked')?'Blocked':'Complete'}).catch(async e=>{
  if(events.failed)throw e
  if(!control.signal.aborted){s.status='Blocked';await say(0,e instanceof Denied?e.message:'Run failed at '+(e.path||'workflow')+'. Check credentials, repository and worker output.','Blocked')}
@@ -134,6 +170,7 @@ async function start(brief){
  busy=false
  }).catch(()=>console.error('Workflow halted. Recover history and restart coordinator.'))
 }
+if(resumable)await start(s.brief,null)
 if(mode==='Local team'&&process.env.HQ_KICKOFF==='yes'&&(!s.start||s.status==='Stopped'))await start('Meeting tools')
 http.createServer(async(req,res)=>{
  if(req.headers.host!==host){res.writeHead(403);return res.end()}
@@ -159,7 +196,15 @@ http.createServer(async(req,res)=>{
  let body='';for await(const part of req){body+=part;if(body.length>16000){res.writeHead(413);return res.end()}}
  try {
  if(events.failed)throw Error('History unavailable')
- if(req.url==='/start'&&!busy&&(!repo||body.trim()))await start(body)
+ if(req.url==='/start'&&(!repo||body.trim())){
+  const id=req.headers['idempotency-key']??randomUUID()
+  if(!/^[a-zA-Z0-9._:-]{1,128}$/.test(id)){res.writeHead(400);return res.end()}
+  const run=launch(s,id,body,busy)
+  if(!run){res.writeHead(409);return res.end()}
+  if(run.requests)await start(body,run)
+  else await starting
+  return res.end(String(run.start))
+ }
  else if(req.url==='/pause'&&s.status==='Running')s.status='Paused'
  else if(req.url==='/resume'&&s.status==='Paused')s.status='Running'
  else if(req.url==='/stop'&&busy){s.status='Stopped';control.abort()}
