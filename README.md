@@ -34,3 +34,13 @@ Each role gets its own directory under .runs/<start timestamp>/<speaker index>. 
 
 The daily runs once per kickoff, not on a calendar. A working indicator means the coordinator dispatched a CLI call. Only completed messages are posted. Pause holds handoffs and delivery of pending responses. Stop does not undo edits or quota usage. Role sessions have no persistent memory across batches.
 Run node modules.test.mjs to verify meeting utilities and node bundle.mjs after editing modules to refresh the inline browser bundle.
+
+## AgentHQ Delivery sprint
+
+This adapter is scoped to snezajelenic/agenthq, project 2, issues 1–3. It uses a signed-in GitHub CLI with project access, the existing GitHub SSH identity, and local Codex. Start the viewer from the repository root with
+
+    HQ_DELIVERY=1 PORT=4393 node server.mjs
+
+The Board tab reads the first 100 project items and shows AgentHQ issues with open prerequisites. Refresh runs every minute with a connected viewer. The team view uses the latest local sprint checkpoint. For a new checkout with no Delivery checkpoint, add HQ_KICKOFF=yes to start the three-ticket batch. This uses Codex quota, changes project status, publishes branches and opens draft PRs. It never merges or marks work Done. Do not delete the checkpoint to retry a partial publication. Inspect remote state first.
+
+This bootstrap adapter is separate from the generic GitHub pilot. It requires a trusted checkout and local machine. It does not run the new code from unmerged branches as coordinator code. Roles exchange final reports and public progress updates. QA checks the staged files in read-only mode and may request one revision. GAP allows a draft with missing external verification. FAIL or a blocked architecture review prevents automatic publication. Run node board.test.mjs to check project scope and dependency filtering.

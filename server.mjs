@@ -1,3 +1,4 @@
+import {readBoard} from './board.mjs'
 import {delivery,target} from './delivery.mjs'
 import {meetings} from './meetings.mjs'
 import http from 'node:http'
@@ -110,7 +111,16 @@ function start(brief){
  if(!control.signal.aborted){console.error(e.path||e.message.slice(0,80));s.status='Blocked';say(0,'Run failed at '+(e.path||'workflow')+'. Check credentials, repository and worker output.','Blocked')}
  }).finally(()=>{busy=false;s.end=Date.now();emit()})
 }
-if(mode==='Delivery'&&!s.start)start('Issues 1–3')
+if(mode==='Delivery'){
+ async function refreshBoard(){
+  try{s.backlog=await readBoard();s.synced=Date.now();s.stale=false}
+  catch{s.stale=true}
+  emit()
+ }
+ if(!s.start&&process.env.HQ_KICKOFF==='yes')start('Issues 1–3')
+ refreshBoard()
+ setInterval(()=>{if(clients.size)refreshBoard()},60000).unref()
+}
 if(mode==='Local team'&&process.env.HQ_KICKOFF==='yes'&&(!s.start||s.status==='Stopped'))start('Meeting tools')
 http.createServer(async(req,res)=>{
  if(req.headers.host!==host){res.writeHead(403);return res.end()}

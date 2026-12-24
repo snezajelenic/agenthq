@@ -9,7 +9,7 @@
 <div id=rooms hidden></div><section class=grid id=team><div class=panel><div class="head row"><h2>Team network <span class=badge>8</span></h2><span class=tag id=count></span></div><div class=map id=map></div></div>
 <div class="panel chat"><div class="head row"><h2 id=topic>Team chat</h2><button class=tiny id=all>All agents</button></div><div id=feed role=log></div><input class=search id=search placeholder="Search messages…" aria-label="Search messages"></div></section>
 <br id=gap hidden><section class=panel id=board><div class="head row"><h2>Delivery board</h2><small id=progress></small></div><div class=jobs id=jobs></div></section>
-<section id=history hidden class=panel style="margin-top:20px;padding:0 22px"></section></main>
+<section class=panel id=backlog hidden style="margin-top:18px"></section><section id=history hidden class=panel style="margin-top:20px;padding:0 22px"></section></main>
 <dialog id=setup><h2>Start a delivery run</h2><p id=notice></p><textarea id=brief placeholder="Describe three independent changes and expected behavior"></textarea><div class=row><button onclick="setup.close()">Cancel</button><button class=primary id=confirmRun>Start run</button></div></dialog>
 <script>
 /* modules */
@@ -45,7 +45,7 @@ const paths='M330 170H670V335H170V500 M500 335V500 M670 335H830V500 M170 500V830
 $('map').innerHTML='<svg class=wires viewBox="0 0 1000 1000" preserveAspectRatio="none"><path d="'+paths+'"/><path id=flow d="'+paths+'"/></svg>'+names.map((n,i)=>'<button class=seat style="--c:'+colors[i]+';left:'+pos[i][0]+'%;top:'+pos[i][1]+'%" onclick="selectAgent('+i+')"><div class=who>'+avatar(i)+'<div>'+n+'<small>'+roles[i]+'</small></div></div><div class=task></div></button>').join('')
 function selectAgent(i){focusAgent=i;show(0);render()}
 $('all').onclick=()=>selectAgent(-1)
-function show(i){tab=i;document.querySelectorAll('nav button').forEach((b,j)=>b.classList.toggle('on',i===j));$('team').hidden=i!==0;$('history').hidden=i!==2;$('board').hidden=i===2;$('gap').hidden=i!==1;$('title').textContent=['Mission control','Delivery board','Run timeline'][i]}
+function show(i){tab=i;renderBoard();document.querySelectorAll('nav button').forEach((b,j)=>b.classList.toggle('on',i===j));$('team').hidden=i!==0;$('history').hidden=i!==2;$('board').hidden=i===2;$('gap').hidden=i!==1;$('title').textContent=['Mission control','Delivery board','Run timeline'][i]}
 document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>show(i))
 function messages(){
  const feed=$('feed'),bottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<60
@@ -58,7 +58,15 @@ function messages(){
 $('search').oninput=messages
 function tick(){if(s)$('timer').textContent=s.status+'  ·  '+new Date(s.start?(s.end||Date.now())-s.start:0).toISOString().slice(11,19)}
 setInterval(tick,1000)
+function renderBoard(){
+ const panel=$('backlog')
+ panel.hidden=tab!==1||!s?.backlog
+ if(panel.hidden)return
+ const text=s.stale?'Sync unavailable · showing saved data':'Synced '+new Date(s.synced).toLocaleTimeString()
+ panel.innerHTML='<div class="head row"><h2>GitHub Projects · '+s.backlog.length+' issues</h2><small>'+text+'</small></div>'+s.backlog.map(x=>'<div class=row style="padding:14px 18px;border-bottom:1px solid #272d39"><a target="_blank" href="https://github.com/snezajelenic/agenthq/issues/'+Number(x.n)+'">#'+Number(x.n)+' '+esc(x.title)+'</a><span class=tag>'+(x.blockers.length?'Blocked by '+x.blockers.map(n=>'#'+Number(n)).join(', ')+' · ':'')+esc(x.status)+'</span></div>').join('')
+}
 function render(){
+ renderBoard()
  const running=s.status==='Running',paused=s.status==='Paused'
  $('mode').textContent=s.mode;$('project').textContent=s.repo||(['Delivery','Local team'].includes(s.mode)?'AgentHQ / '+(s.room||'Meetings'):'PulseOps sample');tick()
  $('stop').hidden=!running&&!paused;$('run').textContent=running?'Ⅱ Pause':paused?'▶ Resume':'▶ Start'
@@ -68,7 +76,7 @@ function render(){
  const counts=summary(s.log);document.querySelectorAll('.seat').forEach((b,i)=>{b.title=counts[i]+' messages';b.querySelector('small').textContent=roles[i]+' · '+counts[i];b.classList.toggle('active',running&&(['Delivery','Local team'].includes(s.mode)?s.seats[i].includes('working'):s.log.at(-1)?.i===i));b.classList.toggle('selected',focusAgent===i);b.lastChild.innerHTML='<i class=dot></i>'+esc(s.seats[i])})
  $('progress').innerHTML=s.board?'<a target="_blank" href="https://github.com/users/snezajelenic/projects/2/views/2">GitHub · Delivery ↗</a>':s.jobs.length+' tickets'
  $('run').hidden=s.mode==='Delivery'&&!running&&!paused
- $('jobs').innerHTML=[0,1,2].map(k=>{const j=s.jobs[k];return '<div class=job><div class=row><b style="color:'+colors[k+2]+'">'+names[k+2]+' → '+names[k+5]+'</b><small>'+esc(j?.state||'Waiting')+'</small></div><p>'+esc(j?.title||roles[k+2]+' lane')+'</p>'+['issue','pr'].map(key=>/^https:\/\/github\.com\/[\w./-]+$/.test(j?.[key])?'<a href="'+j[key]+'" target=_blank>'+key.toUpperCase()+' ↗ </a>':'').join('')+'</div>'}).join('')
+ $('jobs').innerHTML=[0,1,2].map(k=>{const j=s.jobs[k];return '<div class=job><div class=row><b style="color:'+colors[k+2]+'">'+names[k+2]+' → '+names[k+5]+'</b><small>'+esc(j?.state||'Waiting')+'</small></div><p>'+esc(j?.title||roles[k+2]+' lane')+'</p>'+(j?.qa?'<details><summary>QA report</summary>'+esc(j.qa)+'</details>':'')+['issue','pr'].map(key=>/^https:\/\/github\.com\/[\w./-]+$/.test(j?.[key])?'<a href="'+j[key]+'" target=_blank>'+key.toUpperCase()+' ↗ </a>':'').join('')+'</div>'}).join('')
  $('rooms').hidden=!['Delivery','Local team'].includes(s.mode)
  const options=['','Daily','Planning','Refinement','Development','QA','Review']
  $('rooms').innerHTML=options.map(r=>'<button class="'+(room===r?'chosen':'')+'" data-room="'+r+'">'+(r||'All rooms')+' · '+s.log.filter(m=>!r||m.room===r).length+'</button>').join('')+'<button class=right id=download>↓ Minutes</button>'
