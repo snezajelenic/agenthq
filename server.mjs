@@ -1,3 +1,4 @@
+import {executor} from './modules/executor.mjs'
 import {authorize,Denied} from './modules/authorization.mjs'
 import {meetings} from './meetings.mjs'
 import http from 'node:http'
@@ -67,13 +68,15 @@ async function real(){
  const base=root+'/base'
  await access.clone(await remoteGit(root))
  await cmd(base,'git','checkout','--detach',access.sha)
+ const sha=access.sha
+ const workers=executor({image:process.env.HQ_WORKER_IMAGE,scope:process.cwd()})
+ await workers.recover()
  async function ask(dir,i,task,state,write=false){
  await gate();say(i,state+'…',state)
- const out=root+'/'+i+'-'+Math.random()+'.txt'
- await cmd(dir,'codex','exec','--no-subagents','-s',write?'workspace-write':'read-only','-o',out,
- 'You are '+['Sophia PO','Atlas architect','Alex UI developer','James backend developer','Leo integration developer','Emma functional QA','Oliver API QA','Mia E2E QA'][i]+'. Do not commit, push, publish, access secrets or invoke gh. Reply for the team in under 180 words. '+task)
+ const attempt=workers.start({dir,sha,write,signal:control.signal,prompt:
+ 'You are '+['Sophia PO','Atlas architect','Alex UI developer','James backend developer','Leo integration developer','Emma functional QA','Oliver API QA','Mia E2E QA'][i]+'. Do not commit, push, publish, access secrets or invoke gh. Reply for the team in under 180 words. '+task})
+ const msg=await attempt.done
  await gate()
- const msg=fs.readFileSync(out,'utf8').trim()
  say(i,msg,'Reported');return msg
  }
  const plan=await ask(base,0,'Return ONLY a JSON array of exactly three strings, independent UI, backend and integration tickets in that order. Include acceptance tests in each. Brief: '+s.brief,'Planning')
@@ -86,7 +89,10 @@ async function real(){
  try{
  await cmd(root,'git','clone','--no-local',base,dir)
  await cmd(dir,'git','switch','-c',b)
- if(publish)j.issue=await access.issue(j.title.slice(0,90),j.title+'\n'+design)
+ if(publish){
+  await gate()
+  j.issue=await access.issue(j.title.slice(0,90),j.title+'\n'+design)
+ }
  j.state='Building'
  const report=await ask(dir,k+2,'Implement and test only this ticket: '+j.title+'\nContract: '+design,'Implementing',true)
  await cmd(dir,'git','add','-A')
@@ -109,6 +115,7 @@ async function real(){
  const staging=root+'/publish-'+k
  await cmd(root,'git','clone','--bare','--no-local','--single-branch','--branch',b,dir,staging)
  await access.push(await remoteGit(staging),b)
+ await gate()
  j.pr=await access.draft(b,j.title.slice(0,90),'Closes '+j.issue+'\n'+qa+'\n'+review)
  j.state='Draft PR'
  }
