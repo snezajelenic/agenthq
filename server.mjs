@@ -72,10 +72,10 @@ async function remoteGit(cwd){
 }
 async function real(){
  await gate()
+ const access=await authorize({repo,id:process.env.HQ_REPO_ID,project:process.env.HQ_PROJECT_ID})
  const dispatch=dispatcher({emit,gate,signal:control.signal})
  const workers=executor({image:process.env.HQ_WORKER_IMAGE,scope:process.cwd()})
  await workers.recover()
- const access=await authorize({repo,id:process.env.HQ_REPO_ID,project:process.env.HQ_PROJECT_ID})
  const root=process.cwd()+'/.runs/'+s.start
  fs.mkdirSync(root,{recursive:true})
  const sha=s.sha??=access.sha
