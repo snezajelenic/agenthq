@@ -3,16 +3,16 @@ import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
 export const target='snezajelenic/agenthq'
 const roles=['Sophia PO','Atlas architect','Alex developer','James developer','Leo developer','Emma QA','Oliver QA','Mia QA']
-export async function delivery(s,signal,gate,emit,cmd){
+export async function delivery(s,signal,gate,emit,cmd,retry=false){
  const root=process.cwd()+'/.runs/'+s.start
- fs.mkdirSync(root)
+ if(!retry)fs.mkdirSync(root)
  const gh=(...args)=>cmd(root,'gh',...args)
  const git=(...args)=>cmd(process.cwd(),'git',...args)
  const board=async()=>JSON.parse(await gh('project','item-list','2','--owner','snezajelenic','--limit','100','--format','json')).items
  const rows=await board()
  const base=await git('rev-parse','origin/main')
  s.board='https://github.com/users/snezajelenic/projects/2/views/2'
- s.jobs=[1,2,3].map(n=>{
+ if(!retry)s.jobs=[1,2,3].map(n=>{
  const row=rows.find(x=>x.content.repository===target&&x.content.number===n&&x.content.type==='Issue')
  if(!row||row.status!=='Todo')throw Error('Not ready')
  return {title:'#'+n+' '+row.title,issue:row.content.url,id:row.id,body:row.content.body,state:row.status,branch:'agenthq/'+n+'-'+s.start}
@@ -22,6 +22,13 @@ export async function delivery(s,signal,gate,emit,cmd){
  for(const [k,j] of s.jobs.entries()){
  const issue=JSON.parse(await gh('api','repos/'+target+'/issues/'+(k+1)))
  if(issue.state!=='open'||issue.issue_dependencies_summary?.blocked_by)throw Error('Issue unavailable')
+ if(retry){
+  if(j.pr)continue
+  if(!rows.some(r=>r.id===j.id&&r.status==='In Progress'&&r.content.url===j.issue)||j.branch!=='agenthq/'+(k+1)+'-'+s.start||await cmd(dirs[k],'git','rev-parse','HEAD')!==base)throw Error('Unexpected remote or local changes')
+  const prs=JSON.parse(await gh('pr','list','-R',target,'--head',j.branch,'--state','all','--json','url'))
+  if(prs.length)throw Error('Already published')
+  continue
+ }
  await cmd(root,'git','clone','--quiet','--no-local',process.cwd(),dirs[k])
  await cmd(dirs[k],'git','switch','-c',j.branch,base)
  }
@@ -47,20 +54,24 @@ export async function delivery(s,signal,gate,emit,cmd){
  if(answer!==last.trim())post(i,room,answer)
  s.seats[i]='Reported';emit();return answer
  }
+ let plan=s.log.filter(m=>m.room==='Refinement').at(-1)?.msg||''
+ if(!retry){
  await Promise.all(roles.map((_,i)=>turn(i,'Daily','Without tools, name your task and ask a teammate one concrete question in 30 words.',i<2?0:(i-2)%3)))
  await turn(0,'Planning','Without tools set acceptance priorities and resolve scope. Drafts only. No Docker, Postgres or Redis available on host.')
- const plan=await turn(1,'Refinement','Review code and assign integration boundaries for independent PRs. Reply to daily questions. Prefer separate modules with small integration changes and built-in Node tests.')
+ plan=await turn(1,'Refinement','Review code and assign integration boundaries for independent PRs. Reply to daily questions. Prefer separate modules with small integration changes and built-in Node tests.')
  for(const j of s.jobs){
  await gh('project','item-edit','--project-id','PVT_kwHOAoOKVc4BxANG','--id',j.id,'--field-id','PVTSSF_lAHOAoOKVc4BxANGzhu6OWE','--single-select-option-id','47fc9ee4')
  j.state='In Progress';emit()
  }
+ }
  const reviewQueue=[]
  await Promise.all(s.jobs.map(async(j,k)=>{
+ if(j.pr)return
  try{
  const dir=dirs[k],n=k+1
  for(let attempt=0;attempt<2;attempt++){
- j.state=attempt?'Revising':'Development';emit()
- await turn(k+2,'Development','Implement ONLY #'+n+' in this checkout. '+plan+' Include focused tests and usage docs. Run tests. Send a short progress message before editing. '+(attempt?'Fix QA findings: '+j.qa:'')+' Keep scope focused. Do not change unrelated files.',k,true)
+ j.state=attempt||retry?'Revising':'Development';emit()
+ await turn(k+2,'Development','Implement ONLY #'+n+' in this checkout. '+plan+' Include focused tests and usage docs. Run tests. Send a short progress message before editing. '+(attempt||retry?'Address these findings, including regression tests. '+j.qa+' '+(j.review||''):'')+' Keep scope focused. Do not change unrelated files.',k,true)
  await cmd(dir,'git','add','-A')
  j.diff=await cmd(dir,'git','diff','--cached','--stat')
  if(!j.diff)throw Error('Empty diff')
@@ -74,6 +85,7 @@ export async function delivery(s,signal,gate,emit,cmd){
  for(const k of reviewQueue){
  const j=s.jobs[k],dir=dirs[k]
  const review=await turn(1,'Review','Inspect git diff --cached for #'+(k+1)+'. QA: '+j.qa+' Begin final with DRAFT if suitable for draft review including known gaps, otherwise BLOCK. Flag risks.',k)
+ j.review=review
  if(!/^DRAFT\b/.test(review)||! /^(PASS|GAP)\b/.test(j.qa)){j.state='Blocked';emit();continue}
  await cmd(dir,'git','diff','--cached','--check')
  await cmd(dir,'git','commit','-m',j.title)

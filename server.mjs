@@ -104,10 +104,11 @@ async function real(){
  }
  emit()
  }}
-function start(brief){
+function start(brief,retry=false){
  busy=true;control=new AbortController()
- s={start:Date.now(),repo,brief,status:'Running',log:[],jobs:[],seats:Array(8).fill('Queued')};emit()
- ;(mode==='Delivery'?delivery(s,control.signal,gate,emit,cmd):mode==='Local team'?meetings(s,control.signal,gate,emit):repo?real():demo()).then(gate).then(()=>{s.status=s.jobs.some(j=>j.state==='Blocked')?'Blocked':'Complete'}).catch(e=>{
+ if(retry){s.status='Running';delete s.end}
+ else s={start:Date.now(),repo,brief,status:'Running',log:[],jobs:[],seats:Array(8).fill('Queued')};emit()
+ ;(mode==='Delivery'?delivery(s,control.signal,gate,emit,cmd,retry):mode==='Local team'?meetings(s,control.signal,gate,emit):repo?real():demo()).then(gate).then(()=>{s.status=s.jobs.some(j=>j.state==='Blocked')?'Blocked':'Complete'}).catch(e=>{
  if(!control.signal.aborted){console.error(e.path||e.message.slice(0,80));s.status='Blocked';say(0,'Run failed at '+(e.path||'workflow')+'. Check credentials, repository and worker output.','Blocked')}
  }).finally(()=>{busy=false;s.end=Date.now();emit()})
 }
@@ -118,6 +119,7 @@ if(mode==='Delivery'){
   emit()
  }
  if(!s.start&&process.env.HQ_KICKOFF==='yes')start('Issues 1–3')
+ if(s.status==='Blocked'&&process.env.HQ_RETRY===String(s.start))start(s.brief,true)
  refreshBoard()
  setInterval(()=>{if(clients.size)refreshBoard()},60000).unref()
 }
