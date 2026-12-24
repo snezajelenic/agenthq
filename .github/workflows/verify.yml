@@ -1,0 +1,52 @@
+name: AgentHQ integration
+on:
+  push:
+    branches: ['agenthq/**', main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local-test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test *.test.mjs && node test.mjs
+      - name: Installation token checks
+        if: hashFiles('authorization.integration.mjs') != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node authorization.integration.mjs
+      - name: Docker isolation
+        if: hashFiles('executor.integration.mjs') != ''
+        run: node executor.integration.mjs
+      - name: PostgreSQL and Redis
+        if: hashFiles('history.integration.mjs') != ''
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: local-test
+          PGDATABASE: postgres
+        run: |
+          npm install --no-save --ignore-scripts pg@8 redis@5
+          node history.integration.mjs

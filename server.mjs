@@ -1,3 +1,5 @@
+import {authorize,Denied} from './modules/authorization.mjs'
+import {executor} from './modules/executor.mjs'
 import {openHistory,feed,recover} from './modules/history.mjs'
 import {meetings} from './meetings.mjs'
 import http from 'node:http'
@@ -52,19 +54,30 @@ async function cmd(cwd,bin,...args){
  const call=promisify(execFile)(bin,args,{cwd,signal:control.signal,timeout:900000,maxBuffer:8000000,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}})
  call.child.stdin.end();return (await call).stdout.trim()
 }
+async function remoteGit(cwd){
+ await gate()
+ return async (auth,...args)=>{
+  await promisify(execFile)('git',['-c','core.hooksPath=/dev/null',...args],{
+   cwd,signal:control.signal,timeout:900000,env:{PATH:process.env.PATH,
+    GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_TERMINAL_PROMPT:'0',...auth}})
+ }
+}
 async function real(){
+ const access=await authorize({repo,id:process.env.HQ_REPO_ID,project:process.env.HQ_PROJECT_ID})
  const root=process.cwd()+'/.runs/'+s.start
  fs.mkdirSync(root)
  const base=root+'/base'
- await cmd(root,'gh','repo','clone',repo,'base')
- const branch=await cmd(base,'git','branch','--show-current')
+ await access.clone(await remoteGit(root))
+ await cmd(base,'git','checkout','--detach',access.sha)
+ const sha=access.sha
+ const workers=executor({image:process.env.HQ_WORKER_IMAGE,scope:process.cwd()})
+ await workers.recover()
  async function ask(dir,i,task,state,write=false){
  await gate();await say(i,state+'…',state)
- const out=root+'/'+i+'-'+Math.random()+'.txt'
- await cmd(dir,'codex','exec','--no-subagents','-s',write?'workspace-write':'read-only','-o',out,
- 'You are '+['Sophia PO','Atlas architect','Alex UI developer','James backend developer','Leo integration developer','Emma functional QA','Oliver API QA','Mia E2E QA'][i]+'. Do not commit, push, publish, access secrets or invoke gh. Reply for the team in under 180 words. '+task)
+ const attempt=workers.start({dir,sha,write,signal:control.signal,prompt:
+ 'You are '+['Sophia PO','Atlas architect','Alex UI developer','James backend developer','Leo integration developer','Emma functional QA','Oliver API QA','Mia E2E QA'][i]+'. Do not commit, push, publish, access secrets or invoke gh. Reply for the team in under 180 words. '+task})
+ const msg=await attempt.done
  await gate()
- const msg=fs.readFileSync(out,'utf8').trim()
  await say(i,msg,'Reported');return msg
  }
  const plan=await ask(base,0,'Return ONLY a JSON array of exactly three strings, independent UI, backend and integration tickets in that order. Include acceptance tests in each. Brief: '+s.brief,'Planning')
@@ -77,7 +90,10 @@ async function real(){
  try{
  await cmd(root,'git','clone','--no-local',base,dir)
  await cmd(dir,'git','switch','-c',b)
- if(publish)j.issue=await cmd(dir,'gh','issue','create','-R',repo,'--title',j.title.slice(0,90),'--body',j.title+'\n'+design)
+ if(publish){
+  await gate()
+  j.issue=await access.issue(j.title.slice(0,90),j.title+'\n'+design)
+ }
  j.state='Building'
  const report=await ask(dir,k+2,'Implement and test only this ticket: '+j.title+'\nContract: '+design,'Implementing',true)
  await cmd(dir,'git','add','-A')
@@ -97,8 +113,11 @@ async function real(){
  j.state='Local diff'
  if(publish){
  await cmd(dir,'git','commit','-m',j.title.slice(0,90))
- await cmd(dir,'git','push','https://github.com/'+repo+'.git','HEAD:refs/heads/'+b)
- j.pr=await cmd(dir,'gh','pr','create','-R',repo,'--head',b,'--base',branch,'--draft','--title',j.title.slice(0,90),'--body','Closes '+j.issue+'\n'+qa+'\n'+review)
+ const staging=root+'/publish-'+k
+ await cmd(root,'git','clone','--bare','--no-local','--single-branch','--branch',b,dir,staging)
+ await access.push(await remoteGit(staging),b)
+ await gate()
+ j.pr=await access.draft(b,j.title.slice(0,90),'Closes '+j.issue+'\n'+qa+'\n'+review)
  j.state='Draft PR'
  }
  await emit()
@@ -108,7 +127,7 @@ async function start(brief){
  s={start:Math.max(Date.now(),(s.start??0)+1),repo,brief,status:'Running',log:[],jobs:[],seats:Array(8).fill('Queued')};await emit()
  ;(mode==='Local team'?meetings(s,control.signal,gate,emit):repo?real():demo()).then(gate).then(()=>{s.status=s.jobs.some(j=>j.state==='Blocked')?'Blocked':'Complete'}).catch(async e=>{
  if(events.failed)throw e
- if(!control.signal.aborted){s.status='Blocked';await say(0,'Run failed at '+(e.path||'workflow')+'. Check credentials, repository and worker output.','Blocked')}
+ if(!control.signal.aborted){s.status='Blocked';await say(0,e instanceof Denied?e.message:'Run failed at '+(e.path||'workflow')+'. Check credentials, repository and worker output.','Blocked')}
  }).then(async()=>{
  s.end=Date.now()
  await emit()
