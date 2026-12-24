@@ -36,7 +36,7 @@ process.stdout.write(JSON.stringify({message,patch}))
 `
 
 export function executor({image,scope,run=command}){
-  if(!/^[a-z0-9][a-z0-9./_-]*@sha256:[a-f0-9]{64}$/.test(image??'')) throw Error('Pinned HQ_WORKER_IMAGE required')
+  if(!/^(?:[a-z0-9][a-z0-9./_-]*@)?sha256:[a-f0-9]{64}$/.test(image??'')) throw Error('Pinned HQ_WORKER_IMAGE required')
   const label='agenthq.executor='+createHash('sha256').update(scope).digest('hex')
   const docker=(args,opts)=>run('docker',args,opts)
   async function recover(){
