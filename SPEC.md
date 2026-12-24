@@ -14,7 +14,7 @@ A founder supplies a trusted repository and a brief, selects a budget and starts
 
 ## Operator experience
 Mission control shows eight named seats, current assignment, state, elapsed time and a chronological discussion. Each message identifies its author and time. Inspect individual histories, search decisions and switch to the board without stopping work. Show actual published messages only in connected runs. Never request private reasoning. Clearly mark rehearsals, stale streams and partial results. Controls include start, pause at handoff, resume and cancel. Cancellation preserves evidence and existing external writes.
- 
+
 ## Release checks
 - Two browsers converge within two seconds on a local network. Reconnect replays missed events without duplicate cards. Keyboard access, readable contrast, reduced motion and a stacked mobile view are required.
 - Duplicate Start creates one run. Test cancellation during a tool call, restart during issue creation, expired credentials, rate limits, conflicting edits and failed checks. No automatic duplicate publication.
