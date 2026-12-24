@@ -1,3 +1,5 @@
+import {eligible} from './queue.mjs'
+import {controls} from './control.mjs'
 import {readBoard} from './board.mjs'
 import {delivery,target} from './delivery.mjs'
 import {meetings} from './meetings.mjs'
@@ -104,13 +106,35 @@ async function real(){
  }
  emit()
  }}
-function start(brief,retry=false){
+function start(brief,retry=false,selected){
  busy=true;control=new AbortController()
  if(retry){s.status='Running';delete s.end}
- else s={start:Date.now(),repo,brief,status:'Running',log:[],jobs:[],seats:Array(8).fill('Queued')};emit()
+ else {
+ const saved=selected?{backlog:s.backlog,synced:s.synced,board:s.board,previous:s.jobs,selected}:{}
+ if(selected)fs.writeFileSync('.runs/archive-'+s.start+'.json',JSON.stringify(s))
+ s={...saved,start:Date.now(),repo,brief,status:'Running',log:selected?s.log:[],jobs:[],seats:Array(8).fill('Queued')}
+ }
+ emit()
  ;(mode==='Delivery'?delivery(s,control.signal,gate,emit,cmd,retry):mode==='Local team'?meetings(s,control.signal,gate,emit):repo?real():demo()).then(gate).then(()=>{s.status=s.jobs.some(j=>j.state==='Blocked')?'Blocked':'Complete'}).catch(e=>{
  if(!control.signal.aborted){console.error(e.path||e.message.slice(0,80));s.status='Blocked';say(0,'Run failed at '+(e.path||'workflow')+'. Check credentials, repository and worker output.','Blocked')}
  }).finally(()=>{busy=false;s.end=Date.now();emit()})
+}
+const askAgent=mode==='Delivery'?controls(()=>s,emit):null
+async function nextBatch(){
+ if(s.hold||busy||s.status!=='Complete'||s.direct?.length)return false
+ const rows=await readBoard()
+ if(s.jobs.length!==3||s.jobs.some(j=>!j.pr))return false
+ for(const job of s.jobs){
+  const number=Number(job.pr.split('/').at(-1))
+  if(!Number.isSafeInteger(number))return false
+  const {stdout}=await promisify(execFile)('gh',['api','repos/'+target+'/pulls/'+number,'--jq','.merged'])
+  if(stdout.trim()!=='true')return false
+ }
+ const selected=eligible(rows)
+ if(s.hold||busy||!selected.length||s.jobs.some(j=>!rows.some(x=>x.n===Number(j.issue.split('/').at(-1))&&!x.open)))return false
+ s.backlog=rows
+ start('Unblocked GitHub issues',false,selected)
+ return true
 }
 if(mode==='Delivery'){
  async function refreshBoard(){
@@ -132,6 +156,15 @@ http.createServer(async(req,res)=>{
  }
  if(req.method==='POST'&&req.headers.origin==='http://'+host){
  let body='';for await(const part of req){body+=part;if(body.length>16000){res.writeHead(413);return res.end()}}
+ if(req.url==='/hold'&&mode==='Delivery'){
+  s.hold=body==='on'
+  emit();return res.end()
+ }
+ if(req.url==='/next'&&mode==='Delivery'){
+  try{if(await nextBatch())return res.end()}catch{}
+  res.writeHead(409);return res.end()
+ }
+ if(req.url==='/message'&&askAgent?.(body))return res.end()
  if(req.url==='/start'&&mode!=='Delivery'&&!busy&&(!repo||body.trim()))start(body)
  else if(req.url==='/pause'&&s.status==='Running')s.status='Paused'
  else if(req.url==='/resume'&&s.status==='Paused')s.status='Running'

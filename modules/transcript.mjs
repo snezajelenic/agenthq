@@ -1,4 +1,4 @@
-const speakers = ['Sophia', 'Atlas', 'Alex', 'James', 'Leo', 'Emma', 'Oliver', 'Mia'];
+const speakers = ['Sophia', 'Atlas', 'Alex', 'James', 'Leo', 'Emma', 'Oliver', 'Mia', 'You', 'Coordinator'];
 
 export function transcript(log) {
   return log.map(({ i, room, msg }) => {

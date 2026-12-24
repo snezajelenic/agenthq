@@ -6,7 +6,7 @@
 </style>
 <header><div class=brand><svg width=34 height=34 viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#926bff"/><path d="M7 25L17 8H20L30 25H24L18.5 15L13 25Z" fill="white"/><circle cx="18.5" cy="24" r="2.6" fill="white"/></svg><span>Agent<b>HQ</b></span></div><nav><button class=on>Mission control</button><button>Board</button><button>Timeline</button></nav><div class="right tag"><i id=light class=dot></i><span id=connection>Connecting</span></div></header>
 <main><div class=row><div><h1 id=title>Mission control</h1><div class=tag><span id=project>AgentHQ</span> / <span id=mode class=badge></span></div></div><div class=actions><span class=tag id=timer></span><button id=stop hidden>■ Stop</button><button class=primary id=run disabled>▶ Start</button></div></div>
-<div id=rooms hidden></div><section class=grid id=team><div class=panel><div class="head row"><h2>Team network <span class=badge>8</span></h2><span class=tag id=count></span></div><div class=map id=map></div></div>
+<form id=direct class=row hidden style="margin-top:16px"><select id=recipient aria-label="Agent" style="background:#181d2a;color:white;padding:10px;border-radius:9px"></select><input id=instruction style="flex:1;min-width:140px" maxlength=1500 placeholder="Ask for an update or give guidance for the next handoff" required><button>Send ↗</button></form><div id=batch hidden class=row style="margin-top:14px"><span class=muted id=queue></span><button id=hold>Hold delivery</button><button id=next>Start next batch</button></div><div id=rooms hidden></div><section class=grid id=team><div class=panel><div class="head row"><h2>Team network <span class=badge>8</span></h2><span class=tag id=count></span></div><div class=map id=map></div></div>
 <div class="panel chat"><div class="head row"><h2 id=topic>Team chat</h2><button class=tiny id=all>All agents</button></div><div id=feed role=log></div><input class=search id=search placeholder="Search messages…" aria-label="Search messages"></div></section>
 <br id=gap hidden><section class=panel id=board><div class="head row"><h2>Delivery board</h2><small id=progress></small></div><div class=jobs id=jobs></div></section>
 <section class=panel id=backlog hidden style="margin-top:18px"></section><section id=history hidden class=panel style="margin-top:20px;padding:0 22px"></section></main>
@@ -15,7 +15,7 @@
 /* modules */
 function summary(log) {
   const counts = Array(8).fill(0);
-  for (const { i } of log) counts[i]++;
+  for (const { i } of log) if (i >= 0 && i < 8) counts[i]++;
   return counts;
 }
 
@@ -26,7 +26,7 @@ function filter(log, query = "") {
   return log.filter(entry => entry.msg.toLowerCase().includes(needle));
 }
 
-const speakers = ['Sophia', 'Atlas', 'Alex', 'James', 'Leo', 'Emma', 'Oliver', 'Mia'];
+const speakers = ['Sophia', 'Atlas', 'Alex', 'James', 'Leo', 'Emma', 'Oliver', 'Mia', 'You', 'Coordinator'];
 
 function transcript(log) {
   return log.map(({ i, room, msg }) => {
@@ -50,7 +50,7 @@ document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>show(i))
 function messages(){
  const feed=$('feed'),bottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<60
  const matching=new Set(filter(s.log,$('search').value))
- const entries=s.log.map(({i,t,msg,room})=>'<div class=message style="--c:'+colors[i]+'">'+avatar(i)+'<div><b>'+names[i]+'</b><time>'+new Date(t).toLocaleTimeString()+'</time>'+(room?'<span class=room>'+esc(room)+'</span>':'')+'<p>'+esc(msg)+'</p></div></div>')
+ const entries=s.log.map(({i,t,msg,room})=>'<div class=message style="--c:'+(colors[i]||'#ddd')+'">'+(i>=8?'':avatar(i))+'<div><b>'+(names[i]||(i===9?'Coordinator':'You'))+'</b><time>'+new Date(t).toLocaleTimeString()+'</time>'+(room?'<span class=room>'+esc(room)+'</span>':'')+'<p>'+esc(msg)+'</p></div></div>')
  $('history').innerHTML=entries.filter((_,j)=>!room||s.log[j].room===room).join('')||'<p>No messages yet.</p>'
  feed.innerHTML=entries.filter((_,j)=>(!room||s.log[j].room===room)&&(focusAgent<0||s.log[j].i===focusAgent)&&matching.has(s.log[j])).join('')||'<div class=empty><div class=stack>'+names.map((_,i)=>avatar(i)).join('')+'</div><strong>'+(s.log.length?'No matching messages':'Your team is ready')+'</strong>'+(s.log.length?'Try another filter.':(s.status==='Running'?'Waiting for first reports.<br>':'Press Start to follow the discussion.<br>')+ (s.mode==='Rehearsal'?'Scripted preview · No GitHub writes':'Live Codex workers'))+'</div>'
  if(bottom)feed.scrollTop=feed.scrollHeight
@@ -66,6 +66,14 @@ function renderBoard(){
  panel.innerHTML='<div class="head row"><h2>GitHub Projects · '+s.backlog.length+' issues</h2><small>'+text+'</small></div>'+s.backlog.map(x=>'<div class=row style="padding:14px 18px;border-bottom:1px solid #272d39"><a target="_blank" href="https://github.com/snezajelenic/agenthq/issues/'+Number(x.n)+'">#'+Number(x.n)+' '+esc(x.title)+'</a><span class=tag>'+(x.blockers.length?'Blocked by '+x.blockers.map(n=>'#'+Number(n)).join(', ')+' · ':'')+esc(x.status)+'</span></div>').join('')
 }
 function render(){
+ $('batch').hidden=s.mode!=='Delivery'
+ const ready=(s.backlog||[]).filter(x=>x.open&&x.status==='Todo'&&!x.blockers.length&&x.n<=29)
+ const waiting=s.jobs.some(j=>s.backlog?.some(x=>x.open&&j.issue?.endsWith('/'+x.n)))
+ $('queue').textContent=waiting?'Waiting for current issues to close · '+ready.length+' eligible':ready.length+' eligible · up to three issues per run'
+ $('hold').textContent=s.hold?'Release hold':'Hold delivery'
+ $('hold').title='Prevent the next merge or batch launch. Pause controls active workers.'
+ $('next').disabled=s.hold||s.status!=='Complete'||waiting||!ready.length
+ $('direct').hidden=s.mode!=='Delivery'
  renderBoard()
  const running=s.status==='Running',paused=s.status==='Paused'
  $('mode').textContent=s.mode;$('project').textContent=s.repo||(['Delivery','Local team'].includes(s.mode)?'AgentHQ / '+(s.room||'Meetings'):'PulseOps sample');tick()
@@ -73,17 +81,21 @@ function render(){
  $('flow').setAttribute('class',running?'flow':'')
  $('count').textContent=s.log.length+' updates • '+s.status
  $('topic').textContent=focusAgent<0?'Team chat':names[focusAgent]+' · Messages'
- const counts=summary(s.log);document.querySelectorAll('.seat').forEach((b,i)=>{b.title=counts[i]+' messages';b.querySelector('small').textContent=roles[i]+' · '+counts[i];b.classList.toggle('active',running&&(['Delivery','Local team'].includes(s.mode)?s.seats[i].includes('working'):s.log.at(-1)?.i===i));b.classList.toggle('selected',focusAgent===i);b.lastChild.innerHTML='<i class=dot></i>'+esc(s.seats[i])})
+ const counts=summary(s.log);document.querySelectorAll('.seat').forEach((b,i)=>{b.title=counts[i]+' messages';b.querySelector('small').textContent=roles[i]+' · '+counts[i];b.classList.toggle('active',running&&(['Delivery','Local team'].includes(s.mode)?s.seats[i].includes('working'):s.log.at(-1)?.i===i));b.classList.toggle('selected',focusAgent===i);b.lastChild.innerHTML='<i class=dot></i>'+esc(s.direct?.includes(i)?'Replying…':s.seats[i])})
  $('progress').innerHTML=s.board?'<a target="_blank" href="https://github.com/users/snezajelenic/projects/2/views/2">GitHub · Delivery ↗</a>':s.jobs.length+' tickets'
  $('run').hidden=s.mode==='Delivery'&&!running&&!paused
  $('jobs').innerHTML=[0,1,2].map(k=>{const j=s.jobs[k];return '<div class=job><div class=row><b style="color:'+colors[k+2]+'">'+names[k+2]+' → '+names[k+5]+'</b><small>'+esc(j?.state||'Waiting')+'</small></div><p>'+esc(j?.title||roles[k+2]+' lane')+'</p>'+(j?.qa?'<details><summary>QA report</summary>'+esc(j.qa)+'</details>':'')+['issue','pr'].map(key=>/^https:\/\/github\.com\/[\w./-]+$/.test(j?.[key])?'<a href="'+j[key]+'" target=_blank>'+key.toUpperCase()+' ↗ </a>':'').join('')+'</div>'}).join('')
  $('rooms').hidden=!['Delivery','Local team'].includes(s.mode)
- const options=['','Daily','Planning','Refinement','Development','QA','Review']
+ const options=['','Daily','Planning','Refinement','Development','QA','Review','Integration','Direct']
  $('rooms').innerHTML=options.map(r=>'<button class="'+(room===r?'chosen':'')+'" data-room="'+r+'">'+(r||'All rooms')+' · '+s.log.filter(m=>!r||m.room===r).length+'</button>').join('')+'<button class=right id=download>↓ Minutes</button>'
  $('rooms').querySelectorAll('[data-room]').forEach(b=>b.onclick=()=>{room=b.dataset.room;focusAgent=-1;$('search').value='';if(tab===1)show(0);render();$('feed').scrollTop=0})
  $('download').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([transcript(s.log.filter(m=>!room||m.room===room))],{type:'text/plain'}));a.download='AgentHQ-'+(room||'minutes')+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
  messages()
 }
+$('hold').onclick=()=>command('hold',s.hold?'off':'on')
+$('next').onclick=()=>{if(confirm('Start up to three unblocked issues, use Codex quota and publish draft PRs?'))command('next')}
+$('recipient').innerHTML=names.map((n,i)=>'<option value="'+i+'">'+n+'</option>').join('')
+$('direct').onsubmit=e=>{e.preventDefault();room='Direct';focusAgent=-1;show(0);$('search').value='';command('message',JSON.stringify({i:Number($('recipient').value),msg:$('instruction').value}));$('instruction').value='';render()}
 const stream=new EventSource('/events')
 stream.onmessage=e=>{s=JSON.parse(e.data);$('connection').textContent='Connected';$('light').classList.remove('offline');$('run').disabled=false;render()}
 stream.onerror=()=>{$('connection').textContent='Reconnecting';$('light').classList.add('offline');$('run').disabled=true}
