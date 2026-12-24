@@ -1,3 +1,4 @@
+import {openHistory,feed,recover} from './modules/history.mjs'
 import {meetings} from './meetings.mjs'
 import http from 'node:http'
 import fs from 'node:fs'
@@ -7,18 +8,18 @@ import {fileURLToPath} from 'node:url'
 process.chdir(fileURLToPath(new URL('.',import.meta.url)))
 const port=Number(process.env.PORT||4388),host='127.0.0.1:'+port, repo=process.env.HQ_REPO, publish=!!repo&&process.env.HQ_PUBLISH==='yes', mode=process.env.HQ_TEAM==='yes'&&!repo?'Local team':repo?(publish?'GitHub':'Codex'):'Rehearsal'
 fs.mkdirSync('.runs',{recursive:true})
-const file='.runs/'+mode+'.json',clients=new Set()
-let s=fs.existsSync(file)?JSON.parse(fs.readFileSync(file)):{status:'Ready',log:[],jobs:[],seats:Array(8).fill('Standby')}
-if(['Running','Paused'].includes(s.status))s.status='Interrupted'
+const store=await openHistory(JSON.stringify([mode,repo]),process.env.HQ_HISTORY==='postgres')
+const previous=await recover(store)
+let s=previous?.state??{status:'Ready',log:[],jobs:[],seats:Array(8).fill('Standby')}
+const events=feed(store,{...s,mode,repo})
 if(repo&&(!/^[\w.-]+\/[\w.-]+$/.test(repo)||s.repo&&s.repo!==repo))throw Error('Use owner/name and a separate installation per repository')
 let control,busy=false
-function emit(){
- const data=JSON.stringify({...s,mode,repo})
- fs.writeFileSync(file+'.tmp',data);fs.renameSync(file+'.tmp',file)
- for(const c of clients)c.write('data: '+data+'\n\n')
+async function emit(){
+ try { await events.emit(String(s.start??0),{...s,mode,repo}) }
+ catch(error){control?.abort();throw error}
 }
-function say(i,msg,state){s.seats[i]=state;s.log.push({i,msg,t:Date.now()});emit()}
-async function gate(){while(s.status==='Paused')await new Promise(r=>setTimeout(r,200));control.signal.throwIfAborted()}
+function say(i,msg,state){s.seats[i]=state;s.log.push({i,msg,t:Date.now()});return emit()}
+async function gate(){while(s.status==='Paused'){control.signal.throwIfAborted();await new Promise(r=>setTimeout(r,200))}control.signal.throwIfAborted()}
 const lines=[
 [0,'Let’s build the uptime monitor. Users need to add a URL and see its latest status.','Refining scope'],
 [1,'Three slices can run in parallel. Use a shared status contract with up, down and pending states.','Designing API'],
@@ -44,7 +45,7 @@ async function demo(){
  if(n>=9&&n<=11)s.jobs[n-9].state='QA'
  if(n>=12&&n<=14)s.jobs[n-12].state='Review'
  if(n===15)s.jobs.forEach(j=>j.state='Mock PR')
- say(...lines[n]);await new Promise(r=>setTimeout(r,Number(process.env.STEP_MS||3200)))
+ await say(...lines[n]);await new Promise(r=>setTimeout(r,Number(process.env.STEP_MS||3200)))
  }}
 async function cmd(cwd,bin,...args){
  await gate()
@@ -58,13 +59,13 @@ async function real(){
  await cmd(root,'gh','repo','clone',repo,'base')
  const branch=await cmd(base,'git','branch','--show-current')
  async function ask(dir,i,task,state,write=false){
- await gate();say(i,state+'…',state)
+ await gate();await say(i,state+'…',state)
  const out=root+'/'+i+'-'+Math.random()+'.txt'
  await cmd(dir,'codex','exec','--no-subagents','-s',write?'workspace-write':'read-only','-o',out,
  'You are '+['Sophia PO','Atlas architect','Alex UI developer','James backend developer','Leo integration developer','Emma functional QA','Oliver API QA','Mia E2E QA'][i]+'. Do not commit, push, publish, access secrets or invoke gh. Reply for the team in under 180 words. '+task)
  await gate()
  const msg=fs.readFileSync(out,'utf8').trim()
- say(i,msg,'Reported');return msg
+ await say(i,msg,'Reported');return msg
  }
  const plan=await ask(base,0,'Return ONLY a JSON array of exactly three strings, independent UI, backend and integration tickets in that order. Include acceptance tests in each. Brief: '+s.brief,'Planning')
  const items=JSON.parse(plan)
@@ -84,12 +85,12 @@ async function real(){
  j.state='QA'
  const qa=await ask(dir,k+5,'Inspect staged diff and run relevant tests. Start with PASS only if verified, otherwise FAIL. Include evidence. '+j.title+'\n'+report,'Verifying')
  if(!/^PASS\b/.test(qa))throw Error('QA rejected')
- j.state='Review';emit()
+ j.state='Review';await emit()
  return {j,k,b,dir,qa}
  }catch(e){j.state='Blocked';throw e}
  }))
  for(const result of results){
- if(result.status==='rejected'){if(!control.signal.aborted)say(1,'Lane blocked. Check clone, model, diff and QA results.','Blocked');continue}
+ if(result.status==='rejected'){if(!control.signal.aborted)await say(1,'Lane blocked. Check clone, model, diff and QA results.','Blocked');continue}
  const {j,k,b,dir,qa}=result.value
  const review=await ask(dir,1,'Review staged diff. Begin APPROVE only if safe and correct. Ticket: '+j.title+' QA: '+qa,'Reviewing '+(k+1))
  if(!/^APPROVE\b/.test(review)){j.state='Blocked';continue}
@@ -100,30 +101,52 @@ async function real(){
  j.pr=await cmd(dir,'gh','pr','create','-R',repo,'--head',b,'--base',branch,'--draft','--title',j.title.slice(0,90),'--body','Closes '+j.issue+'\n'+qa+'\n'+review)
  j.state='Draft PR'
  }
- emit()
+ await emit()
  }}
-function start(brief){
+async function start(brief){
  busy=true;control=new AbortController()
- s={start:Date.now(),repo,brief,status:'Running',log:[],jobs:[],seats:Array(8).fill('Queued')};emit()
- ;(mode==='Local team'?meetings(s,control.signal,gate,emit):repo?real():demo()).then(gate).then(()=>{s.status=s.jobs.some(j=>j.state==='Blocked')?'Blocked':'Complete'}).catch(e=>{
- if(!control.signal.aborted){s.status='Blocked';say(0,'Run failed at '+(e.path||'workflow')+'. Check credentials, repository and worker output.','Blocked')}
- }).finally(()=>{busy=false;s.end=Date.now();emit()})
+ s={start:Math.max(Date.now(),(s.start??0)+1),repo,brief,status:'Running',log:[],jobs:[],seats:Array(8).fill('Queued')};await emit()
+ ;(mode==='Local team'?meetings(s,control.signal,gate,emit):repo?real():demo()).then(gate).then(()=>{s.status=s.jobs.some(j=>j.state==='Blocked')?'Blocked':'Complete'}).catch(async e=>{
+ if(events.failed)throw e
+ if(!control.signal.aborted){s.status='Blocked';await say(0,'Run failed at '+(e.path||'workflow')+'. Check credentials, repository and worker output.','Blocked')}
+ }).then(async()=>{
+ s.end=Date.now()
+ await emit()
+ busy=false
+ }).catch(()=>console.error('Workflow halted. Recover history and restart coordinator.'))
 }
-if(mode==='Local team'&&process.env.HQ_KICKOFF==='yes'&&(!s.start||s.status==='Stopped'))start('Meeting tools')
+if(mode==='Local team'&&process.env.HQ_KICKOFF==='yes'&&(!s.start||s.status==='Stopped'))await start('Meeting tools')
 http.createServer(async(req,res)=>{
  if(req.headers.host!==host){res.writeHead(403);return res.end()}
- if(req.url==='/events'){
+ if(events.failed){res.writeHead(503);return res.end('History unavailable')}
+ if(req.url.split('?')[0]==='/events'){
+ const params=new URL(req.url,'http://'+host).searchParams
+ const id=req.headers['last-event-id']??params.get('cursor')??'0'
+ const match=/^(?:(\d+):)?(\d+)$/.exec(id)
+ const run=match?.[1]??params.get('run')??undefined
+ if(!match||!Number.isSafeInteger(Number(match[2]))||(run!==undefined&&!/^\d+$/.test(run))){
+ res.writeHead(400);return res.end()
+ }
  res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'})
- clients.add(res);res.on('close',()=>clients.delete(res));emit();return
+ res.flushHeaders?.()
+ const subscription=events.subscribe(run,Number(match[2]),event=>{
+ const prefix=event.run_id&&req.method==='GET'?'id: '+event.run_id+':'+event.sequence+'\n':''
+ res.write(prefix+'data: '+JSON.stringify(event.state)+'\n\n')
+ },()=>res.end())
+ res.on('close',subscription.close)
+ return subscription.ready.catch(()=>res.end())
  }
  if(req.method==='POST'&&req.headers.origin==='http://'+host){
  let body='';for await(const part of req){body+=part;if(body.length>16000){res.writeHead(413);return res.end()}}
- if(req.url==='/start'&&!busy&&(!repo||body.trim()))start(body)
+ try {
+ if(events.failed)throw Error('History unavailable')
+ if(req.url==='/start'&&!busy&&(!repo||body.trim()))await start(body)
  else if(req.url==='/pause'&&s.status==='Running')s.status='Paused'
  else if(req.url==='/resume'&&s.status==='Paused')s.status='Running'
  else if(req.url==='/stop'&&busy){s.status='Stopped';control.abort()}
- else res.writeHead(409)
- emit();return res.end()
+ else {res.writeHead(409);return res.end()}
+ if(req.url!=='/start')await emit();return res.end()
+ }catch{res.writeHead(503);return res.end('History unavailable')}
  }
  if(req.url==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(fs.readFileSync('public/index.html'))}
  res.writeHead(404);res.end()

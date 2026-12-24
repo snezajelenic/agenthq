@@ -13,7 +13,7 @@ export async function meetings(s,signal,gate,emit){
  await gate()
  const dir=root+'/'+i
  fs.mkdirSync(dir,{recursive:true})
- s.room=room;s.seats[i]=room+' · working';emit()
+ s.room=room;s.seats[i]=room+' · working';await emit()
  const output=dir+'/'+room+'.txt'
  try{
  const call=promisify(execFile)('codex',['exec','--ephemeral','--no-subagents','--skip-git-repo-check','-s',code?'workspace-write':'read-only','-o',output,
@@ -22,9 +22,9 @@ export async function meetings(s,signal,gate,emit){
  await gate()
  const msg=fs.readFileSync(output,'utf8').trim()
  if(!msg)throw Error()
- s.log.push({i,room,msg,t:Date.now()});s.seats[i]='Reported';emit();return msg
+ s.log.push({i,room,msg,t:Date.now()});s.seats[i]='Reported';await emit();return msg
  }catch(e){if(signal.aborted)throw e
- failed=true;s.seats[i]='Failed';s.log.push({i,room,msg:'[Coordinator] Codex call failed '+(e.killed?'(timeout)':String(e.code||'')),t:Date.now()});emit();return ''}
+ failed=true;s.seats[i]='Failed';s.log.push({i,room,msg:'[Coordinator] Codex call failed '+(e.killed?'(timeout)':String(e.code||'')),t:Date.now()});await emit();return ''}
  }
  const context=()=>s.log.map(x=>roles[x.i]+': '+x.msg).join('\n')
  const round=async(ids,room,prompt)=>{const prior=context();await Promise.all(ids.map(i=>turn(i,room,prompt,prior)))}
@@ -40,12 +40,12 @@ export async function meetings(s,signal,gate,emit){
  job.state='Building'
  await turn(k+2,'Development','Implement '+task+' now. Run a quick node check. Report result and hand off to QA.',prior,true)
  const source=root+'/'+(k+2)+'/'+file
- if(!fs.existsSync(source)||!fs.lstatSync(source).isFile()){job.state='Blocked';emit();return}
+ if(!fs.existsSync(source)||!fs.lstatSync(source).isFile()){job.state='Blocked';await emit();return}
  fs.mkdirSync(root+'/'+(k+5),{recursive:true})
  fs.copyFileSync(source,root+'/'+(k+5)+'/'+file)
  job.state='QA'
  const result=await turn(k+5,'QA','Inspect '+file+' and run node inline tests for '+task+'. Start with PASS only if verified, else FAIL. Give evidence.',context())
- job.state=/^PASS\b/.test(result)?'QA passed':'Blocked';emit()
+ job.state=/^PASS\b/.test(result)?'QA passed':'Blocked';await emit()
  }))
  await turn(1,'Review','Without tools summarize QA results and remaining risks. Do not claim integration.',context())
  if(failed)s.jobs[0].state='Blocked'
