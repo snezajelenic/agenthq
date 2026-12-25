@@ -1,3 +1,4 @@
+import {publicationJobs,reconcile,Clarification} from './modules/reconciliation.mjs'
 import {authorize,Denied} from './modules/authorization.mjs'
 import {executor} from './modules/executor.mjs'
 import {openHistory,feed,recover} from './modules/history.mjs'
@@ -80,20 +81,22 @@ async function real(){
  await gate()
  await say(i,msg,'Reported');return msg
  }
- const plan=await ask(base,0,'Return ONLY a JSON array of exactly three strings, independent UI, backend and integration tickets in that order. Include acceptance tests in each. Brief: '+s.brief,'Planning')
+ const plan=await ask(base,0,publish?
+ 'Return only JSON, three UI, backend and integration tickets in order as {id,title} objects. Copy each immutable [ID] from the brief once. Include acceptance tests in title. Return [] for unclear splits or merges. Brief: '+s.brief:
+ 'Return ONLY a JSON array of exactly three strings, independent UI, backend and integration tickets in that order. Include acceptance tests in each. Brief: '+s.brief,'Planning')
  const items=JSON.parse(plan)
+ if(publish)s.jobs=publicationJobs(items,s.brief)
+ else {
  if(!Array.isArray(items)||items.length!==3||items.some(x=>typeof x!=='string'||!x.trim()))throw Error('Invalid plan')
  s.jobs=items.map(title=>({title,state:'Ready'}))
+ }
  const design=await ask(base,1,'Define contracts and file ownership for '+plan,'Designing')
+ if(publish)await reconcile(access,s.jobs,design,s.backlog,emit,gate)
  const results=await Promise.allSettled(s.jobs.map(async(j,k)=>{
  const dir=root+'/lane'+k,b='agenthq/'+s.start+'-'+k
  try{
  await cmd(root,'git','clone','--no-local',base,dir)
  await cmd(dir,'git','switch','-c',b)
- if(publish){
-  await gate()
-  j.issue=await access.issue(j.title.slice(0,90),j.title+'\n'+design)
- }
  j.state='Building'
  const report=await ask(dir,k+2,'Implement and test only this ticket: '+j.title+'\nContract: '+design,'Implementing',true)
  await cmd(dir,'git','add','-A')
@@ -124,10 +127,10 @@ async function real(){
  }}
 async function start(brief){
  busy=true;control=new AbortController()
- s={start:Math.max(Date.now(),(s.start??0)+1),repo,brief,status:'Running',log:[],jobs:[],seats:Array(8).fill('Queued')};await emit()
+ s={backlog:s.backlog??{},start:Math.max(Date.now(),(s.start??0)+1),repo,brief,status:'Running',log:[],jobs:[],seats:Array(8).fill('Queued')};await emit()
  ;(mode==='Local team'?meetings(s,control.signal,gate,emit):repo?real():demo()).then(gate).then(()=>{s.status=s.jobs.some(j=>j.state==='Blocked')?'Blocked':'Complete'}).catch(async e=>{
  if(events.failed)throw e
- if(!control.signal.aborted){s.status='Blocked';await say(0,e instanceof Denied?e.message:'Run failed at '+(e.path||'workflow')+'. Check credentials, repository and worker output.','Blocked')}
+ if(!control.signal.aborted){s.status='Blocked';await say(0,e instanceof Denied||e instanceof Clarification?e.message:'Run failed at '+(e.path||'workflow')+'. Check credentials, repository and worker output.','Blocked')}
  }).then(async()=>{
  s.end=Date.now()
  await emit()
