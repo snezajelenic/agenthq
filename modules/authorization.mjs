@@ -13,7 +13,7 @@ import http from 'node:http'
  * start execution synchronously so authorization cannot span a pause.
  * No broker or incomplete response blocks launch. Run node --test authorization.test.mjs.
  */
-function installation(selection){
+export function installation(selection){
  return new Promise((resolve,reject)=>{
   const socketPath=process.env.HQ_INSTALLATION_SOCKET
   if(!socketPath?.startsWith('/'))return reject()

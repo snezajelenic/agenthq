@@ -1,3 +1,4 @@
+import {startWebhooks} from './modules/webhooks.mjs'
 import {authorize,Denied} from './modules/authorization.mjs'
 import {executor} from './modules/executor.mjs'
 import {openHistory,feed,recover} from './modules/history.mjs'
@@ -11,6 +12,7 @@ process.chdir(fileURLToPath(new URL('.',import.meta.url)))
 const port=Number(process.env.PORT||4388),host='127.0.0.1:'+port, repo=process.env.HQ_REPO, publish=!!repo&&process.env.HQ_PUBLISH==='yes', mode=process.env.HQ_TEAM==='yes'&&!repo?'Local team':repo?(publish?'GitHub':'Codex'):'Rehearsal'
 fs.mkdirSync('.runs',{recursive:true})
 const store=await openHistory(JSON.stringify([mode,repo]),process.env.HQ_HISTORY==='postgres')
+const hooks=await startWebhooks(repo,JSON.stringify([mode,repo]))
 const previous=await recover(store)
 let s=previous?.state??{status:'Ready',log:[],jobs:[],seats:Array(8).fill('Standby')}
 const events=feed(store,{...s,mode,repo})
@@ -138,6 +140,10 @@ if(mode==='Local team'&&process.env.HQ_KICKOFF==='yes'&&(!s.start||s.status==='S
 http.createServer(async(req,res)=>{
  if(req.headers.host!==host){res.writeHead(403);return res.end()}
  if(events.failed){res.writeHead(503);return res.end('History unavailable')}
+ if(hooks&&req.url==='/webhooks/github'){
+  try{res.writeHead(await hooks.handle(req))}catch{res.writeHead(503)}
+  return res.end()
+ }
  if(req.url.split('?')[0]==='/events'){
  const params=new URL(req.url,'http://'+host).searchParams
  const id=req.headers['last-event-id']??params.get('cursor')??'0'
