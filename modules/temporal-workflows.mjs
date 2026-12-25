@@ -5,7 +5,12 @@ import {condition,defineSignal,isCancellation,proxyActivities,setHandler,sleep,s
 export const pause=defineSignal('pause')
 export const resume=defineSignal('resume')
 const {performStep}=proxyActivities({
- startToCloseTimeout:'16 minutes', retry:{maximumAttempts:1}
+ heartbeatTimeout:'30 seconds', startToCloseTimeout:'60 minutes', retry:{maximumAttempts:1}
+})
+
+// Retry the recorded proposal independently, without redispatching work.
+const {commitStep}=proxyActivities({
+ heartbeatTimeout:'30 seconds', startToCloseTimeout:'60 minutes', retry:{maximumAttempts:3}
 })
 
 export async function storyWorkflow(story){
@@ -14,20 +19,25 @@ export async function storyWorkflow(story){
  setHandler(resume,()=>{paused=false})
  let result
  for(const phase of ['Implementing','Verifying','Reviewing']){
+  let lease,proposal
   for(let attempt=1;attempt<=3;attempt++){
    await condition(()=>!paused)
    try{
-    const lease={id:workflowInfo().workflowId,phase,leaseGeneration:++leaseGeneration}
-    const reply=await performStep({story,lease,previous:result})
-    if(reply.leaseGeneration!==leaseGeneration)throw Error('Stale verdict')
-    await condition(()=>!paused)
-    result=reply
+    lease={id:workflowInfo().workflowId,phase,leaseGeneration:++leaseGeneration}
+    proposal=await performStep({story,lease})
+    if(proposal.leaseGeneration!==leaseGeneration)throw Error('Stale verdict')
     break
    }catch(error){
     if(isCancellation(error))throw error
     if(attempt===3)return {state:'Blocked',phase}
     await sleep(1000*2**(attempt-1))
    }
+  }
+  await condition(()=>!paused)
+  try{result=await commitStep({story,lease,proposal})}
+  catch(error){
+   if(isCancellation(error))throw error
+   return {state:'Blocked',phase}
   }
   if(!result.accepted)return {state:'Blocked',phase,result}
  }

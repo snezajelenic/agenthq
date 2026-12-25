@@ -20,17 +20,27 @@ at its saved cursor. Legacy and local meeting runs retain Interrupted behavior.
 
 ## Temporal deployment boundary
 
-The built-in server runs the snapshot dispatcher. The optional Temporal
-definitions in temporal-workflows.mjs require @temporalio/workflow and a
-separately configured worker. Register projectWorkflow and storyWorkflow,
-start the parent with an ordered array of stories and a unique workflow ID
-per launch request, and reject workflow ID reuse. Signal pause or resume on
-the parent. Use Temporal cancellation for the parent and its attached children.
-Register a performStep activity accepting {story, lease, previous}. Fence any
-external writes by lease.id, phase and leaseGeneration and return
-{leaseGeneration, accepted, ...evidence}. Activity implementation and live
-Temporal integration are outside this offline verification. Do not run both
-dispatchers for one launch.
+Apply migrations/004.up.sql after 003 for PostgreSQL before upgrading
+coordinators. SQLite creates and backfills launches on open. The project
+and request digest form a unique key claimed in the first snapshot and
+outbox transaction. Keep launch rows for the entire idempotency period.
+
+Set HQ_TEMPORAL=yes for new repository runs with matching versions of
+@temporalio/client, worker, activity and workflow installed and Temporal
+available at the SDK default endpoint and namespace. The run records this
+choice. Checkout, planning and design use history checkpoints. The coordinator
+then registers performStep on a dedicated queue, starts projectWorkflow
+with reuse disabled or reattaches by project and request digest. Each child
+drives implementation, verification and review through fenced checkpoints.
+Activity heartbeats time out after 30 seconds. Leave the coordinator running
+to serve the queue. Restart with the same shared workspace and history.
+
+The offline restart fixture substitutes SDK calls, persists activity replies
+and simulates heartbeat timeout. It does not validate SDK bundling, service
+history replay or actual heartbeat timing. For live acceptance, submit the
+same key twice, kill the coordinator during QA, restart, and check the
+original parent and children, three builds, one accepted QA reply per
+story and rejection of the pre-restart lease.
 
 If the coordinator stops after saving a completed publish step, restart it
 with the same history. The queue restores the draft PR from the saved result
@@ -38,3 +48,11 @@ before staging or checking the diff, without publishing again.
 
 Run `node --test workflows.test.mjs history.test.mjs` and `node test.mjs`
 on Node 24. The rehearsal stubs HTTP and uses a temporary database.
+
+Each Temporal activity claims its child ID, phase and increasing generation
+in run history before dispatch. The execution activity returns a proposal
+without saving or reporting a verdict. Only after Temporal records that
+reply does the child schedule commitStep. The coordinator checks both the
+Temporal assignment and the local attempt before accepting the proposal.
+Commit retries reuse the recorded reply. A coordinator losing the history
+sequence fence stops locally without cancelling the shared parent.

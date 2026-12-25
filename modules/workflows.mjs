@@ -32,14 +32,19 @@ export function accept(owner,key,leaseGeneration,result){
 }
 
 export function dispatcher({emit,gate,signal,sleep=delay}){
- return async function dispatch(owner,key,work,{once=false}={}){
+ return async function dispatch(owner,key,work,{once=false,lease}={}){
+  function check(){
+   if(lease && owner.temporalLease!==lease)throw Error('Stale assignment')
+  }
+  check()
   owner.steps??={}
   let step=owner.steps[key]
-  if(step?.status==='Complete')return step.result
+  if(step?.status==='Complete')return lease?{generation:step.leaseGeneration,result:step.result}:step.result
   const limit=once?1:3
   while((step?.attempt??0)<limit){
    if(step?.retryAt)await sleep(Math.max(0,step.retryAt-Date.now()),undefined,{signal})
    await gate()
+   check()
    if(owner.steps[key]!==step)throw Error('Superseded attempt')
    const leaseGeneration=(owner.leaseGeneration??0)+1
    if(!Number.isSafeInteger(leaseGeneration))throw Error('Invalid generation')
@@ -47,9 +52,11 @@ export function dispatcher({emit,gate,signal,sleep=delay}){
    step=owner.steps[key]={attempt:(step?.attempt??0)+1,leaseGeneration,status:'Running'}
    await emit()
    await gate()
+   check()
    let result
    try {result=await work(leaseGeneration)}
    catch(error){
+    check()
     signal.throwIfAborted()
     if(owner.steps[key]!==step)throw Error('Superseded attempt')
     step.status='Failed'
@@ -59,6 +66,8 @@ export function dispatcher({emit,gate,signal,sleep=delay}){
     continue
    }
    await gate()
+   check()
+   if(lease)return {generation:leaseGeneration,result}
    if(!accept(owner,key,leaseGeneration,result))throw Error('Stale verdict')
    await emit()
    return result
