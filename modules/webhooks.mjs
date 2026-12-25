@@ -76,6 +76,10 @@ const query=`query($owner:String!,$name:String!,$number:Int!){
  }
 }`
 
+function sameRepo(candidate,repo){
+ return typeof candidate==='string'&&candidate.toLowerCase()===repo.toLowerCase()
+}
+
 export async function readRemote(selection,jobs,token,request=fetch){
  const {repo,id}=selection
  const [owner,name]=repo.split('/')
@@ -84,9 +88,9 @@ export async function readRemote(selection,jobs,token,request=fetch){
   for(const link of [issue,pr]){
    if(!link)continue
    const url=new URL(link)
-   const prefix='/'+repo+'/'+(link===issue?'issues':'pull')+'/'
-   if(url.origin!=='https://github.com'||!url.pathname.startsWith(prefix))continue
-   const number=url.pathname.slice(prefix.length)
+   const [,ownerPath,repoPath,kind,number,...extra]=url.pathname.split('/')
+   if(url.origin!=='https://github.com'||extra.length||kind!==(link===issue?'issues':'pull')||
+      !sameRepo(ownerPath+'/'+repoPath,repo))continue
    if(/^[1-9]\d*$/.test(number))numbers.add(Number(number))
   }
  }
@@ -122,7 +126,7 @@ export function webhooks({secret,selection,project,store,lookup=installation,rea
  if(!secret||!selection.project?.trim()||!repo||![id,installationId].every(x=>/^[1-9]\d*$/.test(x)))throw Error('Missing webhook configuration')
  async function access(){
   const a=await lookup(selection)
-  if(!a||Object.keys(selection).some(key=>a[key]!==selection[key])||
+  if(!a||Object.keys(selection).some(key=>key==='repo'?!sameRepo(a.repo,repo):a[key]!==selection[key])||
      typeof a.token!=='string'||!a.token||!(a.expiresAt>Date.now()+10000))throw Error('Access denied')
   return a.token
  }
@@ -161,7 +165,7 @@ export function webhooks({secret,selection,project,store,lookup=installation,rea
   try{event=JSON.parse(body)}catch{return 400}
   if(String(event?.installation?.id)!==installationId)return 403
   const lifecycle=!event.repository&&['installation','installation_repositories'].includes(req.headers['x-github-event'])
-  if(!lifecycle&&(String(event.repository?.id)!==id||event.repository?.full_name!==repo))return 403
+  if(!lifecycle&&(String(event.repository?.id)!==id||!sameRepo(event.repository?.full_name,repo)))return 403
   return reconcile(delivery)
  }
  return {handle,reconcile}
