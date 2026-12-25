@@ -58,6 +58,21 @@ function messages(){
 $('search').oninput=messages
 function tick(){if(s)$('timer').textContent=s.status+'  ·  '+new Date(s.start?(s.end||Date.now())-s.start:0).toISOString().slice(11,19)}
 setInterval(tick,1000)
+function renderJobs(jobs){
+ let lane=0
+ return jobs.map(j=>{
+  const errors=j.errors||[]
+  const k=errors.length?null:lane++%3
+  const label=k===null?'Decision needed':names[k+2]+' → '+names[k+5]
+  const details=[...errors]
+  for(const assumptions of [j.story?.assumptions,j.design?.assumptions]){
+   if(Array.isArray(assumptions))details.push(...assumptions.filter(x=>typeof x==='string'))
+  }
+  const links=['issue','pr'].map(key=>/^https:\/\/github\.com\/[\w./-]+$/.test(j?.[key])?'<a href="'+j[key]+'" target=_blank>'+key.toUpperCase()+' ↗ </a>':'').join('')
+  return '<div class=job><div class=row><b style="color:'+(k===null?'#ff92bd':colors[k+2])+'">'+label+'</b><small>'+esc(j.state)+'</small></div><p>'+esc(j.title)+'</p>'+
+   details.map(detail=>'<p>'+esc(detail)+'</p>').join('')+links+'</div>'
+ }).join('')
+}
 function render(){
  const running=s.status==='Running',paused=s.status==='Paused'
  $('mode').textContent=s.mode;$('project').textContent=s.repo||(s.mode==='Local team'?'AgentHQ / '+(s.room||'Meetings'):'PulseOps sample');tick()
@@ -67,7 +82,7 @@ function render(){
  $('topic').textContent=focusAgent<0?'Team chat':names[focusAgent]+' · Messages'
  const counts=summary(s.log);document.querySelectorAll('.seat').forEach((b,i)=>{b.title=counts[i]+' messages';b.querySelector('small').textContent=roles[i]+' · '+counts[i];b.classList.toggle('active',running&&(s.mode==='Local team'?s.seats[i].includes('working'):s.log.at(-1)?.i===i));b.classList.toggle('selected',focusAgent===i);b.lastChild.innerHTML='<i class=dot></i>'+esc(s.seats[i])})
  $('progress').textContent=s.jobs.length+' tickets'
- $('jobs').innerHTML=[0,1,2].map(k=>{const j=s.jobs[k];return '<div class=job><div class=row><b style="color:'+colors[k+2]+'">'+names[k+2]+' → '+names[k+5]+'</b><small>'+(j?.state||'Waiting')+'</small></div><p>'+esc(j?.title||roles[k+2]+' lane')+'</p>'+['issue','pr'].map(key=>/^https:\/\/github\.com\/[\w./-]+$/.test(j?.[key])?'<a href="'+j[key]+'" target=_blank>'+key.toUpperCase()+' ↗ </a>':'').join('')+'</div>'}).join('')
+ $('jobs').innerHTML=renderJobs(s.jobs)
  $('rooms').hidden=s.mode!=='Local team'
  const options=['','Daily','Planning','Refinement','Development','QA','Review']
  $('rooms').innerHTML=options.map(r=>'<button class="'+(room===r?'chosen':'')+'" data-room="'+r+'">'+(r||'All rooms')+' · '+s.log.filter(m=>!r||m.room===r).length+'</button>').join('')+'<button class=right id=download>↓ Minutes</button>'
