@@ -33,7 +33,7 @@ export function plan(rows,records){
 export function autopilot({state,emit,busy,launch}){
  const auto=state().auto??={enabled:false,merge:false,records:{},batch:0,phase:'Manual'}
  let locked=false,active,again=false
- const go=()=>auto.enabled&&!state().hold&&state().status!=='Paused'
+ const go=()=>!active?.signal.aborted&&auto.enabled&&!state().hold&&state().status!=='Paused'
  const assertLive=()=>{if(!go())throw Error('Held')}
  function note(msg,i=9,room='Integration'){
   state().log.push({i,msg,room,t:Date.now()});emit()
@@ -65,6 +65,7 @@ export function autopilot({state,emit,busy,launch}){
  async function agent(j,i,request,write=false){
   const s=state(),room=write?'Development':i>=5?'QA':'Review'
   const msg=s.log.filter(x=>x.i===8).slice(-5).map(x=>x.msg).join('\n')
+  ;(s.active??={})[i]={ids:[j.n],room,since:Date.now()}
   s.seats[i]=room+' · working';emit()
   try{
    const out=await worker(j.dir,active.signal,write,
@@ -73,7 +74,7 @@ export function autopilot({state,emit,busy,launch}){
    if(!out)throw Error('Empty verdict')
    note(out,i,room)
    return out
-  }finally{s.seats[i]='Reported';emit()}
+  }finally{delete s.active[i];s.seats[i]='Reported';emit()}
  }
  async function finish(j){
   if(!auto.merge)return
@@ -172,6 +173,7 @@ export function autopilot({state,emit,busy,launch}){
   j.qa=await agent(j,5+j.k,check)
   delete j.prepared
   if(!/^(PASS|GAP)\b/.test(j.qa)){j.reason=j.qa;if(j.attempts<3)return update(j,'Revision queued');return block(j,j.qa)}
+  update(j,'Architecture review')
   j.review=await agent(j,1,check+' QA: '+j.qa)
   if(!/^(PASS|GAP)\b/.test(j.review)){j.reason=j.review;if(j.attempts<3)return update(j,'Revision queued');return block(j,j.review)}
   await git('commit','-m','Implement and verify #'+j.n+' · revision '+j.attempts)
@@ -212,7 +214,10 @@ export function autopilot({state,emit,busy,launch}){
     j.last=Date.now()
     try{await handle(j,main);j.errors=0}
     catch(e){
-     if(!go())return
+     if(!go()){
+      if(active.signal.aborted&&j.revising&&j.attempts)j.attempts--
+      return
+     }
      if(e.kind==='quota or rate limit'||e.kind==='connection failure'){
       auto.cooldown=Date.now()+(e.kind==='connection failure'?2:15)*minutes
       phase(e.message+' · retry '+new Date(auto.cooldown).toLocaleTimeString())
@@ -237,6 +242,13 @@ export function autopilot({state,emit,busy,launch}){
  const wake=()=>{if(locked)again=true;else setImmediate(tick)}
  setInterval(tick,30000).unref()
  return {wake,locked:()=>locked,command(action,value){
+  if(action==='restart'){
+   if(!auto.stopped||locked||busy()||state().direct?.length)return false
+   auto.enabled=true;auto.merge=auto.resumeMerge;auto.stopped=false;state().hold=false
+   state().status='Ready';auto.phase='Resuming';delete auto.cooldown
+   note('Dashboard action: restart');wake();return true
+  }
+  if(auto.stopped)return false
   if(action==='poll')delete auto.cooldown
   if(action==='retry'){
    const j=auto.records[Number(value)]
@@ -245,7 +257,7 @@ export function autopilot({state,emit,busy,launch}){
   }else if(action==='auto'||action==='merge'){
    if(!['on','off'].includes(value))return false
    auto[action==='auto'?'enabled':'merge']=value==='on'
-  }else if(action==='halt'){auto.enabled=false;auto.merge=false;active?.abort()}
+  }else if(action==='halt'){auto.resumeMerge=auto.merge;auto.stopped=true;auto.phase='Stopped';auto.enabled=false;auto.merge=false;active?.abort()}
   else if(action!=='poll')return false
   note('Dashboard action: '+action+' '+value.slice(0,12));wake();return true
  }}

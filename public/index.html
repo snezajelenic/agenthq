@@ -5,11 +5,11 @@
 #rooms{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:20px}#rooms button{font-size:12px;padding:8px 11px}#rooms .chosen{color:#decfff;background:#352956;border-color:#9171f1}.room{font-size:11px;color:#b598ff;display:block;margin-bottom:3px}.seat.active{border-color:color-mix(in srgb,var(--c) 60%,transparent)}
 </style>
 <header><div class=brand><svg width=34 height=34 viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#926bff"/><path d="M7 25L17 8H20L30 25H24L18.5 15L13 25Z" fill="white"/><circle cx="18.5" cy="24" r="2.6" fill="white"/></svg><span>Agent<b>HQ</b></span></div><nav><button class=on>Mission control</button><button>Board</button><button>Timeline</button></nav><div class="right tag"><i id=light class=dot></i><span id=connection>Connecting</span></div></header>
-<main><div class=row><div><h1 id=title>Mission control</h1><div class=tag><span id=project>AgentHQ</span> / <span id=mode class=badge></span></div></div><div class=actions><span class=tag id=timer></span><button id=stop hidden>■ Stop</button><button class=primary id=run disabled>▶ Start</button></div></div>
+<style>.workline{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:12px;border-top:1px solid #303647;align-items:center;padding:10px 4px;font-size:13px}.workline small{display:block;color:#aabbcc;margin-top:4px}.busy{background:#14282b}.workline strong{color:#91e7cd}@media(max-width:850px){.workline{grid-template-columns:1fr 1fr}}</style><main><div class=row><div><h1 id=title>Mission control</h1><div class=tag><span id=project>AgentHQ</span> / <span id=mode class=badge></span></div></div><div class=actions><span class=tag id=timer></span><button id=stop hidden>■ Stop</button><button class=primary id=run disabled>▶ Start</button></div></div>
 <section id=pilot class=panel hidden style="margin-top:18px;padding:16px">
 <div class=row><div><h2>Autopilot <span id=pilotState class=badge></span></h2><p id=phase class=muted></p></div><div class=row><button id=auto></button><button id=merge></button><button id=poll>Check now</button><button id=halt style="color:#ffadb8">Stop all</button></div></div>
 <div class=row><small id=totals></small><small id=heartbeat></small></div>
-<details id=releaseList><summary style="cursor:pointer;margin-top:12px">Release queue &amp; retries</summary><div id=records></div></details></section><form id=direct class=row hidden style="margin-top:16px"><select id=recipient aria-label="Agent" style="background:#181d2a;color:white;padding:10px;border-radius:9px"></select><input id=instruction style="flex:1;min-width:140px" maxlength=1500 placeholder="Ask for an update or give guidance for the next handoff" required><button>Send ↗</button></form><div id=batch hidden class=row style="margin-top:14px"><span class=muted id=queue></span><button id=hold>Hold delivery</button><button id=next>Start next batch</button></div><div id=rooms hidden></div><section class=grid id=team><div class=panel><div class="head row"><h2>Team network <span class=badge>8</span></h2><span class=tag id=count></span></div><div class=map id=map></div></div>
+<div id="liveWork"></div><details id=releaseList><summary style="cursor:pointer;margin-top:12px">Release queue &amp; retries</summary><div id=records></div></details></section><form id=direct class=row hidden style="margin-top:16px"><select id=recipient aria-label="Agent" style="background:#181d2a;color:white;padding:10px;border-radius:9px"></select><input id=instruction style="flex:1;min-width:140px" maxlength=1500 placeholder="Ask for an update or give guidance for the next handoff" required><button>Send ↗</button></form><div id=batch hidden class=row style="margin-top:14px"><span class=muted id=queue></span><button id=hold>Hold delivery</button><button id=next>Start next batch</button></div><div id=rooms hidden></div><section class=grid id=team><div class=panel><div class="head row"><h2>Team network <span class=badge>8</span></h2><span class=tag id=count></span></div><div class=map id=map></div></div>
 <div class="panel chat"><div class="head row"><h2 id=topic>Team chat</h2><button class=tiny id=all>All agents</button></div><div id=feed role=log></div><input class=search id=search placeholder="Search messages…" aria-label="Search messages"></div></section>
 <br id=gap hidden><section class=panel id=board><div class="head row"><h2>Delivery board</h2><small id=progress></small></div><div class=jobs id=jobs></div></section>
 <section class=panel id=backlog hidden style="margin-top:18px"></section><section id=history hidden class=panel style="margin-top:20px;padding:0 22px"></section></main>
@@ -48,7 +48,7 @@ const paths='M330 170H670V335H170V500 M500 335V500 M670 335H830V500 M170 500V830
 $('map').innerHTML='<svg class=wires viewBox="0 0 1000 1000" preserveAspectRatio="none"><path d="'+paths+'"/><path id=flow d="'+paths+'"/></svg>'+names.map((n,i)=>'<button class=seat style="--c:'+colors[i]+';left:'+pos[i][0]+'%;top:'+pos[i][1]+'%" onclick="selectAgent('+i+')"><div class=who>'+avatar(i)+'<div>'+n+'<small>'+roles[i]+'</small></div></div><div class=task></div></button>').join('')
 function selectAgent(i){focusAgent=i;show(0);render()}
 $('all').onclick=()=>selectAgent(-1)
-function show(i){tab=i;renderBoard();document.querySelectorAll('nav button').forEach((b,j)=>b.classList.toggle('on',i===j));$('team').hidden=i!==0;$('history').hidden=i!==2;$('board').hidden=i===2;$('gap').hidden=i!==1;$('title').textContent=['Mission control','Delivery board','Run timeline'][i]}
+function show(i){tab=i;renderBoard();document.querySelectorAll('nav button').forEach((b,j)=>b.classList.toggle('on',i===j));$('team').hidden=i!==0;$('history').hidden=i!==2;$('board').hidden=!!s?.auto||i===2;$('gap').hidden=i!==1;$('title').textContent=['Mission control','Delivery board','Run timeline'][i]}
 document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>show(i))
 function messages(){
  const feed=$('feed'),bottom=feed.scrollHeight-feed.scrollTop-feed.clientHeight<60
@@ -60,6 +60,7 @@ function messages(){
 }
 $('search').oninput=messages
 function displayStatus(){
+ if(s.auto?.stopped)return s.draining?'Stopping':'Stopped'
  if(!s.auto?.enabled||['Running','Paused'].includes(s.status))return s.status
  if(s.hold)return 'Held'
  return s.auto.phase==='Backlog complete'?'Complete':'Autonomous'
@@ -82,44 +83,61 @@ function renderPilot(){
  $('pilotState').style.color=a.enabled&&!s.hold?'#7deac0':'#c3afff'
  $('hold').classList.toggle('primary',!!s.hold)
  $('releaseList').querySelector('summary').textContent='Release queue & retries · '+jobs.length+' tracked'
- $('halt').disabled=!a.enabled&&s.status!=='Running'&&s.status!=='Paused'
+ $('halt').disabled=!!s.draining
+ $('halt').textContent=a.stopped?(s.draining?'Stopping…':'▶ Restart'):'■ Stop all'
+ $('halt').style.color=a.stopped?'#82efcb':'#ffadb8'
+ $('halt').title=a.stopped?'Resume scheduling and restore auto-merge '+(a.resumeMerge?'on':'off'):'Cancel local workers and stop scheduling and merging'
+ $('auto').disabled=$('merge').disabled=!!a.stopped
+ const lines=[...(s.activity||[])].sort((x,y)=>y.agents.length-x.agents.length||x.n-y.n)
+ $('liveWork').innerHTML='<div class="row"><h2>Live tickets · '+lines.length+'</h2><small>'+Object.keys(s.active||{}).length+(Object.keys(s.active||{}).length===1?' agent':' agents')+' working · GitHub status at right</small></div>'+
+ lines.map(j=>{
+  const row=s.backlog?.find(r=>r.n===j.n)
+  const current=j.agents.map(a=>'<button class="tiny" onclick="selectAgent('+a.i+')" style="color:'+colors[a.i]+'">'+names[a.i]+' · '+esc(a.room)+'</button>').join(' ')
+  const status=s.syncErrors?.includes(j.n)?'Sync failed · retrying':(row?.status||'Unknown')+(row?.status!==j.column?' → '+j.column:'')
+  return '<div class="workline '+(current?'busy':'')+'"><span><a target="_blank" href="https://github.com/snezajelenic/agenthq/issues/'+Number(j.n)+'">'+esc(j.title)+'</a><small>Dev '+names[j.k+2]+' · QA '+names[j.k+5]+(j.pr?' · <a target="_blank" href="https://github.com/snezajelenic/agenthq/pull/'+Number(j.pr.split('/').pop())+'">PR #'+Number(j.pr.split('/').pop())+' ↗</a>':'')+'</small></span><span>'+esc(j.stage)+(j.reason&&!current&&['Blocked','Revision queued'].includes(j.stage)?'<small title="Click for latest findings"><button class="tiny" data-finding="'+Number(j.n)+'">View findings</button></small>':'')+'</span><span>'+(current||'<em>No active agent</em>')+'</span><span>'+esc(status)+'</span></div>'
+ }).join('')
  $('merge').title='Enable or disable merging. The scheduler must be on for automatic merging.'
- $('pilotState').textContent=s.hold?'Held':a.enabled?'On':'Off'
+ $('pilotState').textContent=a.stopped?'Stopped':s.hold?'Held':a.enabled?'On':'Off'
  $('auto').textContent=a.enabled?'Disable scheduling':'Enable scheduling'
  $('merge').textContent=a.merge?'Auto-merge on':'Auto-merge off'
  $('merge').classList.toggle('primary',a.merge)
  $('auto').classList.toggle('primary',a.enabled)
- $('phase').textContent=s.status==='Running'?'Delivering '+s.jobs.map(j=>'#'+j.n).join(', '):a.phase
+ $('phase').textContent=a.stopped?'Local work stopped · Restart restores scheduling with auto-merge '+(a.resumeMerge?'on':'off'):Object.keys(s.active||{}).length?Object.entries(s.active).map(([i,v])=>names[i]+' · '+v.room+' '+v.ids.map(n=>'#'+n).join(', ')).join('   /   '):s.status==='Running'?'Delivering '+s.jobs.map(j=>'#'+j.n).join(', '):a.phase.startsWith('#')?'Between tasks · last step '+a.phase:a.phase
  $('heartbeat').textContent=a.checked?'Last cycle '+new Date(a.checked).toLocaleTimeString():a.enabled?'First cycle active':'Scheduling disabled'
  $('totals').textContent=(s.backlog||[]).filter(x=>!x.open).length+' closed · '+blocked.length+' parked · '+a.batch+' automatic batches'
  $('poll').disabled=!a.enabled||s.hold
- $('records').innerHTML=jobs.sort((a,b)=>Number(a.done)-Number(b.done)).map(j=>'<div style="padding:12px 0;border-top:1px solid #293142"><div class=row><a target="_blank" href="https://github.com/snezajelenic/agenthq/issues/'+Number(j.n)+'">'+esc(j.title)+'</a><div class=row><small>'+esc(j.state)+(j.attempts?' · '+j.attempts+'/3 revisions':'')+'</small>'+(j.pr?'<a target="_blank" href="https://github.com/snezajelenic/agenthq/pull/'+Number(j.pr.split('/').pop())+'">PR ↗</a>':'')+(j.blocked?'<button class=tiny data-retry="'+Number(j.n)+'">Retry</button>':'')+'</div></div>'+(j.blocked?'<p style="color:#ffc19c">'+esc(j.blocked)+'</p>':'')+'</div>').join('')||'<p>Tickets enter the queue after development.</p>'
+ $('records').innerHTML=jobs.sort((a,b)=>Number(a.done)-Number(b.done)).map(j=>'<div style="padding:12px 0;border-top:1px solid #293142"><div class=row><a target="_blank" href="https://github.com/snezajelenic/agenthq/issues/'+Number(j.n)+'">'+esc(j.title)+'</a><div class=row><small>'+esc(s.activity?.find(t=>t.n===j.n)?.stage||j.state)+(j.attempts?' · '+j.attempts+'/3 revisions':'')+'</small>'+(j.pr?'<a target="_blank" href="https://github.com/snezajelenic/agenthq/pull/'+Number(j.pr.split('/').pop())+'">PR ↗</a>':'')+(j.blocked?'<button class=tiny data-retry="'+Number(j.n)+'">Retry</button>':'')+'</div></div>'+(j.blocked?'<p style="color:#ffc19c">'+esc(j.blocked)+'</p>':'')+'</div>').join('')||'<p>Tickets enter the queue after development.</p>'
+}
+$('liveWork').onclick=e=>{
+ const j=s.activity.find(j=>j.n===Number(e.target.dataset.finding))
+ if(j?.reason)alert(j.title+'\n\n'+j.reason)
 }
 $('records').onclick=e=>{if(e.target.dataset.retry)command('scheduler/retry',e.target.dataset.retry)}
 $('auto').onclick=()=>command('scheduler/auto',s.auto.enabled?'off':'on')
 $('merge').onclick=()=>{if(s.auto.merge||confirm('Merge verified AgentHQ PRs into main and close their issues automatically?'))command('scheduler/merge',s.auto.merge?'off':'on')}
 $('poll').onclick=()=>command('scheduler/poll')
-$('halt').onclick=()=>command('scheduler/halt')
+$('halt').onclick=()=>command(s.auto.stopped?'scheduler/restart':'scheduler/halt')
 function render(){
  renderPilot()
- $('batch').hidden=s.mode!=='Delivery'
- const ready=(s.backlog||[]).filter(x=>!s.auto?.records[x.n]&&x.open&&x.status==='Todo'&&!x.blockers.length&&x.n<=29)
+ $('batch').hidden=s.mode!=='Delivery'||!!s.auto?.stopped
+ const ready=(s.backlog||[]).filter(x=>!s.activity?.some(t=>t.n===x.n)&&!s.auto?.records[x.n]&&x.open&&x.status==='Todo'&&!x.blockers.length&&x.n<=29)
  const waiting=s.jobs.some(j=>s.backlog?.some(x=>x.open&&j.issue?.endsWith('/'+x.n)))
  $('queue').textContent=s.auto?.enabled?'Continuous scheduling · '+ready.length+' eligible':waiting?'Waiting for current issues to close · '+ready.length+' eligible':ready.length+' eligible · up to three issues per run'
  $('hold').textContent=s.hold?'Release hold':'Hold delivery'
- $('hold').title='Prevent the next merge or batch launch. Pause controls active workers.'
+ $('hold').title='Prevent the next merge or batch launch. Use Stop all to cancel running workers.'
  $('next').hidden=!!s.auto?.enabled; $('next').disabled=s.hold||s.status!=='Complete'||waiting||!ready.length
- $('direct').hidden=s.mode!=='Delivery'
+ $('direct').hidden=s.mode!=='Delivery'||!!s.auto?.stopped
  renderBoard()
  const running=s.status==='Running',paused=s.status==='Paused'
  $('mode').textContent=s.mode;$('project').textContent=s.repo||(['Delivery','Local team'].includes(s.mode)?'AgentHQ / '+(s.room||'Meetings'):'PulseOps sample');tick()
- $('stop').hidden=!running&&!paused;$('run').textContent=running?'Ⅱ Pause':paused?'▶ Resume':'▶ Start'
+ $('stop').hidden=!!s.auto||!running&&!paused;$('run').textContent=running?'Ⅱ Pause':paused?'▶ Resume':'▶ Start'
  $('flow').setAttribute('class',(running||s.auto?.enabled&&!s.hold&&s.seats.some(x=>x.includes('working')))?'flow':'')
  $('count').textContent=s.log.length+' updates • '+displayStatus()
  $('topic').textContent=focusAgent<0?'Team chat':names[focusAgent]+' · Messages'
- const counts=summary(s.log);document.querySelectorAll('.seat').forEach((b,i)=>{b.title=counts[i]+' messages';b.querySelector('small').textContent=roles[i]+' · '+counts[i];b.classList.toggle('active',(running||s.auto?.enabled)&&(['Delivery','Local team'].includes(s.mode)?s.seats[i].includes('working'):s.log.at(-1)?.i===i));b.classList.toggle('selected',focusAgent===i);b.lastChild.innerHTML='<i class=dot></i>'+esc(s.direct?.includes(i)?'Replying…':s.seats[i])})
+ const counts=summary(s.log);document.querySelectorAll('.seat').forEach((b,i)=>{b.title=counts[i]+' messages';b.querySelector('small').textContent=roles[i]+' · '+counts[i];b.classList.toggle('active',(running||s.auto?.enabled)&&(['Delivery','Local team'].includes(s.mode)?s.seats[i].includes('working'):s.log.at(-1)?.i===i));b.classList.toggle('selected',focusAgent===i);b.lastChild.innerHTML='<i class=dot></i>'+esc(s.active?.[i]?s.active[i].ids.map(n=>'#'+n).join(' ')+' · '+s.active[i].room:s.direct?.includes(i)?'Replying…':s.auto?(s.auto.stopped?'Stopped':'Idle'):s.seats[i])})
  $('progress').innerHTML=s.board?'<a target="_blank" href="https://github.com/users/snezajelenic/projects/2/views/2">GitHub · Delivery ↗</a>':s.jobs.length+' tickets'
  $('run').hidden=s.mode==='Delivery'&&!running&&!paused
+ if(s.auto)$('board').hidden=true
  $('jobs').innerHTML=[0,1,2].map(k=>{const j=s.jobs[k];return '<div class=job><div class=row><b style="color:'+colors[k+2]+'">'+names[k+2]+' → '+names[k+5]+'</b><small>'+esc(j?.state||'Waiting')+'</small></div><p>'+esc(j?.title||roles[k+2]+' lane')+'</p>'+(j?.qa?'<details><summary>QA report</summary>'+esc(j.qa)+'</details>':'')+['issue','pr'].map(key=>/^https:\/\/github\.com\/[\w./-]+$/.test(j?.[key])?'<a href="'+j[key]+'" target=_blank>'+key.toUpperCase()+' ↗ </a>':'').join('')+'</div>'}).join('')
  $('rooms').hidden=!['Delivery','Local team'].includes(s.mode)
  const options=['','Daily','Planning','Refinement','Development','QA','Review','Integration','Direct']

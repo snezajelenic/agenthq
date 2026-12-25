@@ -1,3 +1,4 @@
+import {activity,reconcile} from './activity.mjs'
 import {autopilot} from './autopilot.mjs'
 import {eligible} from './queue.mjs'
 import {controls} from './control.mjs'
@@ -18,7 +19,16 @@ if(['Running','Paused'].includes(s.status))s.status='Interrupted'
 if(repo&&(!/^[\w.-]+\/[\w.-]+$/.test(repo)||s.repo&&s.repo!==repo))throw Error('Use owner/name and a separate installation per repository')
 let control,busy=false,pilot
 s.direct=[]
+s.active={}
+s.syncErrors=[]
+if(mode==='Delivery')s.seats.fill('Standby')
+const sync=reconcile(()=>s,emit)
 function emit(){
+ if(mode==='Delivery'&&s.auto){
+  s.activity=activity(s)
+  s.draining=!!(s.auto.stopped&&(busy||pilot?.locked()||s.direct?.length))
+  sync()
+ }
  const data=JSON.stringify({...s,mode,repo})
  fs.writeFileSync(file+'.tmp',data);fs.renameSync(file+'.tmp',file)
  for(const c of clients)c.write('data: '+data+'\n\n')
@@ -133,7 +143,7 @@ async function nextBatch(){
   if(stdout.trim()!=='true')return false
  }
  const selected=eligible(rows)
- if(s.hold||busy||!selected.length||s.jobs.some(j=>!rows.some(x=>x.n===Number(j.issue.split('/').at(-1))&&!x.open)))return false
+ if(s.auto?.stopped||s.auto?.enabled||s.hold||busy||!selected.length||s.jobs.some(j=>!rows.some(x=>x.n===Number(j.issue.split('/').at(-1))&&!x.open)))return false
  s.backlog=rows
  start('Unblocked GitHub issues',false,selected)
  return true
@@ -160,10 +170,14 @@ http.createServer(async(req,res)=>{
  if(req.method==='POST'&&req.headers.origin==='http://'+host){
  let body='';for await(const part of req){body+=part;if(body.length>16000){res.writeHead(413);return res.end()}}
  if(req.url.startsWith('/scheduler/')&&pilot){
-  if(req.url==='/scheduler/halt'&&busy){s.status='Stopped';control.abort()}
+  if(req.url==='/scheduler/halt'){
+   s.status='Stopped';askAgent.stop()
+   if(busy)control.abort()
+  }
   if(!pilot.command(req.url.slice(11),body))res.writeHead(409)
   return res.end()
  }
+ if(s.auto?.stopped){res.writeHead(409);return res.end()}
  if(req.url==='/hold'&&mode==='Delivery'){
   s.hold=body==='on';pilot?.wake()
   emit();return res.end()
