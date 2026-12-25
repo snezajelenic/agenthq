@@ -78,7 +78,35 @@ function render(){
 const stream=new EventSource('/events')
 stream.onmessage=e=>{s=JSON.parse(e.data);$('connection').textContent='Connected';$('light').classList.remove('offline');$('run').disabled=false;render()}
 stream.onerror=()=>{$('connection').textContent='Reconnecting';$('light').classList.add('offline');$('run').disabled=true}
-async function command(action,body=''){const r=await fetch('/'+action,{method:'POST',body});if(!r.ok)alert('Command unavailable. Check run status or brief length.')}
+let launching=false
+async function command(action,body=''){
+ if(action!=='start'){
+  const r=await fetch('/'+action,{method:'POST',body})
+  if(!r.ok)alert('Command unavailable. Check run status or brief length.')
+  return
+ }
+ if(launching)return
+ launching=true
+ try{
+  const slot='agenthq.launch:'+JSON.stringify([s.repo,s.mode])
+  const pending=JSON.parse(sessionStorage.getItem(slot))
+  const id=pending?.body===body?pending.id:crypto.randomUUID()
+  sessionStorage.setItem(slot,JSON.stringify({body,id}))
+  const r=await fetch('/start',{method:'POST',body,headers:{'Idempotency-Key':id}})
+  if(r.ok && /^\d+$/.test(await r.text())){
+   sessionStorage.removeItem(slot)
+   return
+  }
+  if([400,409,413].includes(r.status)){
+   sessionStorage.removeItem(slot)
+   alert('Command unavailable. Check run status or brief length.')
+   return
+  }
+  alert('Launch unconfirmed. Retry with the same brief in this tab.')
+ }catch{
+  alert('Launch unconfirmed. Check browser storage and retry with the same brief in this tab.')
+ }finally{launching=false}
+}
 $('stop').onclick=()=>command('stop')
 $('run').onclick=()=>{if(s.status==='Running')return command('pause');if(s.status==='Paused')return command('resume');if(!s.repo){room='';focusAgent=-1;return command('start')};$('notice').textContent=s.repo+' · Uses Codex quota. '+(s.mode==='GitHub'?'Creates issues, pushes branches and opens draft PRs.':'Local changes only.');$('setup').showModal()}
 $('confirmRun').onclick=()=>{if($('brief').value.trim()){command('start',$('brief').value);$('setup').close()}}

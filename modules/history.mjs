@@ -11,20 +11,34 @@ export function history(db, project) {
   subsequent(run) {
    return read('SELECT * FROM outbox WHERE project=$1 AND run_id>$2 ORDER BY run_id,sequence',run)
   },
-  async append(run, state) {
+  async append(run, state, expected) {
+   if(expected!==undefined && (!Number.isSafeInteger(expected)||expected<0))throw Error('Invalid sequence')
+   const condition=expected===undefined?'': ' WHERE runs.sequence='+expected
    const data=JSON.stringify(state)
    const client=await db.connect()
    try {
     await client.query('BEGIN')
+    const request=state.requests?.at(-1)
+    if(expected===0 && request){
+     const args=[project,request.key,request.input,run]
+     const claim=await client.query('INSERT INTO launches(project,request_key,input,run_id) VALUES($1,$2,$3,$4) ON CONFLICT(project,request_key) DO NOTHING RETURNING run_id',args)
+     if(!claim.rows.length){
+      const {rows:[prior]}=await client.query('SELECT input,run_id FROM launches WHERE project=$1 AND request_key=$2',args.slice(0,2))
+      throw Object.assign(Error('Duplicate launch'),{duplicate:true,start:prior.input===request.input?prior.run_id:null})
+     }
+    }
     const {rows:[event]}=await client.query(
-     'INSERT INTO runs(project,run_id,sequence,state) VALUES($1,$2,1,$3) ON CONFLICT(project,run_id) DO UPDATE SET sequence=runs.sequence+1,state=excluded.state RETURNING *',
+     'INSERT INTO runs(project,run_id,sequence,state) VALUES($1,$2,1,$3) ON CONFLICT(project,run_id) DO UPDATE SET sequence=runs.sequence+1,state=excluded.state'+condition+' RETURNING *',
      [project,run,data])
+    if(!event || (expected!==undefined && Number(event.sequence)!==expected+1))throw Error('Stale workflow snapshot')
     await client.query('INSERT INTO outbox(project,run_id,sequence,state) VALUES($1,$2,$3,$4)',
      [project,run,event.sequence,data])
     await client.query('COMMIT')
     return event
    } catch(error) {
     await client.query('ROLLBACK')
+    if(expected===0 && (error.constraint==='one_active_run'||error.message?.includes('UNIQUE constraint failed: runs.project')&&!error.message.includes('runs.run_id')))
+     throw Object.assign(Error('Project already running'),{duplicate:true,start:null})
     throw error
    } finally { client.release() }
   },
@@ -45,17 +59,39 @@ export function history(db, project) {
  }
 }
 
+// DatabaseSync can block the event loop while another connection is
+// awaiting COMMIT. Serialize local transaction entry within this process.
+const writers=new Map()
 export async function localStore(path) {
  const {DatabaseSync}=await import('node:sqlite')
  const database=new DatabaseSync(path)
  database.exec(`
+ PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS runs(project TEXT,run_id TEXT,sequence INTEGER,state TEXT,PRIMARY KEY(project,run_id));
+ CREATE UNIQUE INDEX IF NOT EXISTS one_active_run ON runs(project) WHERE json_extract(state,'$.status') IN ('Running','Paused');
  CREATE TABLE IF NOT EXISTS outbox(project TEXT,run_id TEXT,sequence INTEGER,state TEXT,sent INTEGER DEFAULT 0,PRIMARY KEY(project,run_id,sequence));`)
+ if(!database.prepare("SELECT 1 FROM sqlite_master WHERE name='launches'").get()){
+  database.exec(`
+   BEGIN IMMEDIATE;
+   CREATE TABLE IF NOT EXISTS launches(project TEXT,request_key TEXT,input TEXT,run_id TEXT,PRIMARY KEY(project,request_key));
+   INSERT OR IGNORE INTO launches SELECT project,value->>'key',value->>'input',value->>'start' FROM runs,json_each(state,'$.requests');
+   COMMIT;`)
+ }
  return {
-  database, connect(){return this}, release(){},
+  database,
+  async connect(){
+   const previous=writers.get(path)
+   const {promise,resolve}=Promise.withResolvers()
+   writers.set(path,promise)
+   await previous
+   return {query:this.query,release(){
+    if(writers.get(path)===promise)writers.delete(path)
+    resolve()
+   }}
+  },
   query(sql,args=[]) {
    const statement=database.prepare(sql.replace(/\$\d+/g,'?'))
-   return {rows:statement.all(...args).map(row=>({...row,state:JSON.parse(row.state)}))}
+   return {rows:statement.all(...args).map(row=>row.state===undefined?row:({...row,state:JSON.parse(row.state)}))}
   }
  }
 }
@@ -82,7 +118,7 @@ export function feed(store, initial) {
     for(const client of clients) publish(client,event)
    })
    tail=write.catch(error=>{
-    if(failure) return
+    if(failure||error.duplicate) return
     failure=error
     for(const client of clients) try { client.end() } catch {}
     clients.clear()

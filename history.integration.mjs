@@ -14,8 +14,8 @@ const pool = new pg.Pool({ options: '-c search_path=' + schema, connectionTimeou
 const redis = createClient({ url: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
   socket: { reconnectStrategy: false, connectTimeout: 5000 } })
 redis.on('error', () => console.error('Redis unavailable'))
-const migration = async direction => {
-  const sql = await readFile(new URL('./migrations/003.' + direction + '.sql', import.meta.url), 'utf8')
+const migration = async (direction, version="003") => {
+  const sql = await readFile(new URL('./migrations/'+version+'.' + direction + '.sql', import.meta.url), 'utf8')
   const client = await pool.connect()
   try {
     assert.equal((await client.query('SELECT current_schema() AS name')).rows[0].name, schema)
@@ -64,6 +64,16 @@ try {
   assert.deepEqual(entries.map(e => [e.id, JSON.parse(e.message.data).position]),
     expected.map(([i, position]) => [i+'-0', position]))
   assert.equal((await pool.query('SELECT 1 FROM outbox WHERE NOT sent')).rowCount, 0)
+  await migration('up','004')
+  const projectStore=history(pool,schema+'-ownership')
+  const active={status:'Running',requests:[{key:'one',input:'first'}]}
+  const other={status:'Running',requests:[{key:'two',input:'second'}]}
+  await projectStore.append('100',active,0)
+  await assert.rejects(projectStore.append('101',other,0),{duplicate:true,start:null})
+  assert.equal((await projectStore.latest()).run_id,'100')
+  await projectStore.append('100',{...active,status:'Complete'},1)
+  await projectStore.append('101',other,0)
+  await migration('down','004')
   await migration('down')
   assert.deepEqual(await tables(), [])
   console.log('PostgreSQL rollback, two-client replay, Redis redelivery and migration reversal passed')
