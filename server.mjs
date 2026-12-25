@@ -1,3 +1,4 @@
+import {refineBrief} from './modules/refinement.mjs'
 import {authorize,Denied} from './modules/authorization.mjs'
 import {executor} from './modules/executor.mjs'
 import {openHistory,feed,recover} from './modules/history.mjs'
@@ -75,17 +76,22 @@ async function real(){
  async function ask(dir,i,task,state,write=false){
  await gate();await say(i,state+'…',state)
  const attempt=workers.start({dir,sha,write,signal:control.signal,prompt:
- 'You are '+['Sophia PO','Atlas architect','Alex UI developer','James backend developer','Leo integration developer','Emma functional QA','Oliver API QA','Mia E2E QA'][i]+'. Do not commit, push, publish, access secrets or invoke gh. Reply for the team in under 180 words. '+task})
+ 'You are '+['Sophia PO','Atlas architect','Alex UI developer','James backend developer','Leo integration developer','Emma functional QA','Oliver API QA','Mia E2E QA'][i]+'. Do not commit, push, publish, access secrets or invoke gh. '+(task.startsWith('Return only JSON')?'':'Reply for the team in under 180 words. ')+task})
  const msg=await attempt.done
  await gate()
  await say(i,msg,'Reported');return msg
  }
- const plan=await ask(base,0,'Return ONLY a JSON array of exactly three strings, independent UI, backend and integration tickets in that order. Include acceptance tests in each. Brief: '+s.brief,'Planning')
- const items=JSON.parse(plan)
- if(!Array.isArray(items)||items.length!==3||items.some(x=>typeof x!=='string'||!x.trim()))throw Error('Invalid plan')
- s.jobs=items.map(title=>({title,state:'Ready'}))
- const design=await ask(base,1,'Define contracts and file ownership for '+plan,'Designing')
- const results=await Promise.allSettled(s.jobs.map(async(j,k)=>{
+ try {
+  Object.assign(s,await refineBrief(s.brief,s.mappings,(...args)=>ask(base,...args)))
+ } catch(error) {
+  if(control.signal.aborted)throw error
+  s.status='Blocked'
+  await say(0,'Refinement failed. Check PO and architect responses.','Blocked')
+  return
+ }
+ await emit()
+ const results=await Promise.allSettled(s.jobs.filter(j=>j.state==='Ready').map(async(j,k)=>{
+ const design=JSON.stringify({epic:s.epic,storyId:j.storyId,story:j.story,design:j.design})
  const dir=root+'/lane'+k,b='agenthq/'+s.start+'-'+k
  try{
  await cmd(root,'git','clone','--no-local',base,dir)
@@ -95,20 +101,20 @@ async function real(){
   j.issue=await access.issue(j.title.slice(0,90),j.title+'\n'+design)
  }
  j.state='Building'
- const report=await ask(dir,k+2,'Implement and test only this ticket: '+j.title+'\nContract: '+design,'Implementing',true)
+ const report=await ask(dir,k%3+2,'Implement and test only this ticket: '+j.title+'\nContract: '+design,'Implementing',true)
  await cmd(dir,'git','add','-A')
  if(!await cmd(dir,'git','diff','--cached','--stat'))throw Error('Empty diff')
  j.state='QA'
- const qa=await ask(dir,k+5,'Inspect staged diff and run relevant tests. Start with PASS only if verified, otherwise FAIL. Include evidence. '+j.title+'\n'+report,'Verifying')
+ const qa=await ask(dir,k%3+5,'Inspect staged diff and run relevant tests. Start with PASS only if verified, otherwise FAIL. Include evidence. '+design+'\n'+report,'Verifying')
  if(!/^PASS\b/.test(qa))throw Error('QA rejected')
  j.state='Review';await emit()
- return {j,k,b,dir,qa}
+ return {j,k,b,dir,qa,design}
  }catch(e){j.state='Blocked';throw e}
  }))
  for(const result of results){
  if(result.status==='rejected'){if(!control.signal.aborted)await say(1,'Lane blocked. Check clone, model, diff and QA results.','Blocked');continue}
- const {j,k,b,dir,qa}=result.value
- const review=await ask(dir,1,'Review staged diff. Begin APPROVE only if safe and correct. Ticket: '+j.title+' QA: '+qa,'Reviewing '+(k+1))
+ const {j,k,b,dir,qa,design}=result.value
+ const review=await ask(dir,1,'Review staged diff. Begin APPROVE only if safe and correct. Ticket: '+design+' QA: '+qa,'Reviewing '+(k+1))
  if(!/^APPROVE\b/.test(review)){j.state='Blocked';continue}
  j.state='Local diff'
  if(publish){
@@ -124,8 +130,8 @@ async function real(){
  }}
 async function start(brief){
  busy=true;control=new AbortController()
- s={start:Math.max(Date.now(),(s.start??0)+1),repo,brief,status:'Running',log:[],jobs:[],seats:Array(8).fill('Queued')};await emit()
- ;(mode==='Local team'?meetings(s,control.signal,gate,emit):repo?real():demo()).then(gate).then(()=>{s.status=s.jobs.some(j=>j.state==='Blocked')?'Blocked':'Complete'}).catch(async e=>{
+ s={mappings:s.mappings??[],start:Math.max(Date.now(),(s.start??0)+1),repo,brief,status:'Running',log:[],jobs:[],seats:Array(8).fill('Queued')};await emit()
+ ;(mode==='Local team'?meetings(s,control.signal,gate,emit):repo?real():demo()).then(gate).then(()=>{s.status=s.status==='Blocked'||s.jobs.some(j=>j.state==='Blocked')?'Blocked':'Complete'}).catch(async e=>{
  if(events.failed)throw e
  if(!control.signal.aborted){s.status='Blocked';await say(0,e instanceof Denied?e.message:'Run failed at '+(e.path||'workflow')+'. Check credentials, repository and worker output.','Blocked')}
  }).then(async()=>{
