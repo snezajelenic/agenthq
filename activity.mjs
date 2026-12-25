@@ -9,7 +9,7 @@ export function activity(s){
   const testing=agents.some(a=>a.room==='QA')
   const stage=s.auto.stopped?'Stopped':agents.length?agents[0].room:j.blocked?'Blocked':j.state==='Waiting for CI'?'Waiting for CI':j.state==='Merging'?'Merging':/^(QA|Development|Revising|Release review|Review|Architecture)/.test(j.state)?'Queued · '+j.state:j.state
   const column=testing||stage==='Waiting for CI'?'Testing':agents.length||stage==='Merging'?'In Progress':'Todo'
-  return {n:j.n,id:j.id,k:j.k,title:j.title,stage,agents,column,pr:j.pr,reason:j.blocked||j.reason||j.error}
+  return {n:j.n,id:j.id,k:j.k,dev:j.dev??j.k+2,tester:j.tester??j.k+5,title:j.title,stage,agents,column,pr:j.pr,reason:j.blocked||j.reason||j.error}
  })
 }
 async function edit(id,status){
